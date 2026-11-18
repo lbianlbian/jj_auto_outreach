@@ -29,7 +29,6 @@ Switching infrastructure from original render.com plan to google apps script nat
 - for course, practicing google apps script development with agentic tools when i previously never used agentic tools with GAS is good
 
 ## Targeting
-claude --resume e3a804e0-bb3d-4131-a523-7bc13bc0cc90
 - type of contractor 
     - classification_derived=electrical or general_building_contractor
         - or's are done through first electrical and then general_building_contractor + -electrical

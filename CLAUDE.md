@@ -27,7 +27,7 @@ fixtures replies. It doesn't try to cover every contractor.
 
 | Stage | State | Where |
 |---|---|---|
-| Ingestion | Done (Apps Script). Runs inside `dailyRun()` behind the credit guard. Targeting filters (JJ-34): two searches (electricians and GCs, 10 leads in any mix, GCs first on even days), residential, tag/trade/industry-code excludes; tested offline, not yet pushed or run live |  `gas/src/sources/shovels/`, writes the leads tab. See `docs/ingestion.md` |
+| Ingestion | Done (Apps Script). Runs inside `dailyRun()` behind the credit guard. Targeting filters (JJ-34): two searches (electricians and GCs, 10 leads in any mix, GCs first on even days), residential, tag/trade/industry-code excludes. Pushed and run live 2026-11-18: the first run spent 20 credits in PA and found 0 leads (cause not known yet; watching later runs) |  `gas/src/sources/shovels/`, writes the leads tab. See `docs/ingestion.md` |
 | Send email | Done (JJ-12). Real contractors emailed | `gas/src/outreach/send.js`. Fills the hand-edited `template` tab and sends via `GmailApp`; runs only when the kill switch says "yes" |
 | Bounces | Done (JJ-23). Verified live: `checkBounces()` marked the first real bounce | `gas/src/outreach/bounces.js`. Skips domains with no MX record before sending; `checkBounces()` matches Gmail bounce notices to leads. Both write `email_success` |
 | Tracking | Sent emails: done (JJ-12 writes `emailed_at`, `thread_id`). Kill switch: done (JJ-13). Reply tracking: Backlog (JJ-14), since no one has replied yet; the user watches the inbox by hand | Apps Script + Google Sheet |
@@ -35,10 +35,10 @@ fixtures replies. It doesn't try to cover every contractor.
 | Scheduling | Done (JJ-20). Triggers installed; verified live: a run completed and logged | `gas/src/daily.js`. `dailyRun()` = kill switch → bounce check → credit guard → ingestion → send → `run_log` row. `setupTriggers()` schedules it weekdays 7–8am PT |
 | Dry run | Built, tested offline; not yet pushed or run in GAS | `gas/src/dryrun/`. `dryRun()` in GAS, `npm run dry-run` locally. Fakes sit at the `services` boundary (see Hard rules) |
 
-**Next step:** finish JJ-34: the code is done and tested offline; it needs `clasp push`, the
-user's template change for GCs, and one approved live run after credits refill
-(2026-11-20). The rules are in `README.md` "Targeting", the evidence in `docs/responders.md`.
-Then JJ-26 and JJ-25 (research). Reply tracking (JJ-14) and follow-ups (JJ-16) wait until someone replies. The kill switch (JJ-13) gates every entry point: `dailyRun()` makes no
+**Next step:** JJ-34 is done and live. Its first run found 0 leads in PA, so check the
+`skipped: {...}` counts if later runs also come back empty. The targeting rules are in `README.md` "Targeting", the evidence in
+`docs/responders.md`. JJ-25 (permit street address) was canceled; see Decisions. JJ-26 (job timing) was merged into
+follow-ups (JJ-16). Reply tracking (JJ-14) and follow-ups (JJ-16) wait until someone replies. The kill switch (JJ-13) gates every entry point: `dailyRun()` makes no
 Shovels calls unless it says "yes", and sending checks it too. Linear has the current task
 list and order. See Linear below.
 
@@ -99,6 +99,14 @@ repo.
   usually null (filled for some contractors; see `docs/responders.md`). The template takes slots (contact name, company, city, and project type
   from `tag_tally`). The user writes and edits the template by hand. Don't build LLM
   generation of templates or emails.
+- **Emails don't name the permit's street address** (JJ-25 canceled 2026-11-18). Contractor
+  search returns no permit addresses. Getting one takes `/contractors/{id}/permits` at about 1
+  extra credit per lead. That endpoint has no date or tag filter, so the newest permit may not be
+  the job that matched the search, or one that needs fixtures. `{a_project_type}` and `{state}`
+  already tie the email to a real recent permit for free.
+- **No permit-status filter.** Excluding `inactive` permits would rarely remove anyone, because
+  we search days that are only about 9 days old. An allow-list would also drop `unknown`-status
+  permits. Not worth the complexity.
 - **A planned later LLM use is lead filtering.** It would be a yes/no "does this company
   buy light fixtures?" check, e.g. to drop fire-alarm and sprinkler companies, which
   pass the electrical classification filter today. Not implemented.

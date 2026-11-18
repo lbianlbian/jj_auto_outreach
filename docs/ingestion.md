@@ -335,6 +335,23 @@ lines (`CA 2026-11-07 gc: 4 contractors, 2 of 5 leads so far`).
 |---|---|---|---|
 | Python, 2026-10-21, default states | 22 | 10 | 7 seen in earlier runs, 4 no primary email, 1 duplicate email |
 | Apps Script, 2026-10-26, empty Sheet | 17 | 10 | 3 no primary email, 2 already a lead, 2 too large |
+| Apps Script, 2026-11-18, two searches (JJ-34), PA | 20 (the full cap) | **0** | 14 no primary email, 6 too large |
+
+**The first run with the two searches found nothing (PA, 2026-11-18).** Both rejects happen
+in our code after the records are paid for, so all 20 credits were lost.
+- **70% had no primary email**, against about 25–33% in earlier states. Likely reason,
+  not confirmed: Pennsylvania has no statewide electrical or general contractor license.
+  Licensing is local, plus a home-improvement registration with the Attorney General. If
+  Shovels gets `primary_email` mostly from state license records, licensing states (CA,
+  OR, AZ, AL) would have far more emails than PA. That would also fit Oregon's good
+  results (`docs/responders.md`).
+- **30% were too large** (500 or more lifetime permits). `property_type=residential` lets in
+  any contractor with one residential permit in the window, big firms included. Shovels
+  has no `permit_count` filter for contractor search (checked with `--help`), so this can't
+  be filtered on the server.
+- **Open question:** whether to skip or deprioritize states without statewide licensing.
+  No filter Shovels can apply catches missing emails (no such search parameter exists), so
+  the only free defense is choosing which states to search.
 
 The old flow cost 70–90 credits for 10 leads. In the Apps Script run, "already a lead"
 means the same contractor came back on a second day within the run.

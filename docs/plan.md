@@ -24,14 +24,12 @@ This document is to stay human-written and a source for agents to connect to the
 - filter correct electricians and general contractors on types of projects where they would be lighting fixture purchasers
 
 ## Next Up
-- research potentially sending emails a longer time period after the permit was pulled because lighting fixtures may be bought near the end of the job, not the beginning
-- research getting street address of permit to make sure email is recognized (contractors may have multiple jobs going on) would have to say "I looked at public data" to avoid creepiness
-- research and refactor core project for extensibility beyond electricians to restaurants, bars, GCs, short term rental management companies, wedding barns, house flippers (LLC filing permit), funeral homes, and the extensibility beyond shovels.ai and beyond the goal of selling light fixtures so it's lead source and goal agnostic automated outreach
+- research and refactor core project for extensibility beyond electricians to restaurants, bars, short term rental management companies, wedding barns, house flippers (LLC filing permit), funeral homes, and the extensibility beyond shovels.ai and beyond the goal of selling light fixtures so it's lead source and goal agnostic automated outreach
 - maybe: switch data source to targeting new restaurants and bars based on electrician response they only buy from industrial wholesalers
 
 ## Potential future work
 - set up sms text followups
-- set up tracking replies to my outreach emails and automatically follow up on unanswered emails
+- set up tracking replies to my outreach emails and automatically follow up on unanswered emails, would help because actual purchasing happens later even if decision oon what to purchase happens early
 - email open tracker
 - filter shovels.ai responses to verify electricians are actually electricians based on company name
 - automatic emails when credits are about to run out
@@ -40,3 +38,5 @@ This document is to stay human-written and a source for agents to connect to the
 - enable terminal runs of GAS by setting up google cloud project optional
 - automatically stop outreach/add to blocklist when someone replies to opt out
 - remove dry run or dump output to google docs for ai chatting or maybe some easier to visualize template
+- skip states like PA that have bad coverage
+- more detailed storage of past execution logs with access method for agents
