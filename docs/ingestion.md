@@ -42,7 +42,8 @@ permit_day, search, contractor}`, where `outcome` is "lead" or the skip reason a
 "no primary email" contractors do have) without buying the records again. Contractors
 fetched before a failed run are saved too. A Drive error never stops a run; it goes in the
 run_log note. Saving goes through `services.saveJson`, so the dry run lists the files
-instead of writing them. The scope is `drive.file`, which sees only files the script made.
+instead of writing them. The scope is full `drive`: `DriveApp.createFolder` refuses to run with only `drive.file`
+(found live 2026-11-19).
 
 ---
 

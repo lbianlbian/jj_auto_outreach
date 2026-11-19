@@ -33,7 +33,7 @@ fixtures replies. It doesn't try to cover every contractor.
 | Tracking | Sent emails: done (JJ-12 writes `emailed_at`, `thread_id`). Kill switch: done (JJ-13). Reply tracking: Backlog (JJ-14), since no one has replied yet; the user watches the inbox by hand | Apps Script + Google Sheet |
 | Dashboard | Done (JJ-15). Verified live: the shared `/exec?key=` link works |  `gas/src/dashboard/dashboard.js`. `doGet()` serves a read-only summary of the Sheet as the Apps Script web app, public behind a `?key=` link |
 | Scheduling | Done (JJ-20). Triggers installed; verified live: a run completed and logged | `gas/src/daily.js`. `dailyRun()` = kill switch → bounce check → credit guard → ingestion → send → `run_log` row. `setupTriggers()` schedules it weekdays 7–8am PT |
-| Drive archive | Built, tested offline; not yet pushed. Needs the `drive.file` consent and a `setup()` run | `gas/src/sources/shovels/archive.js`. `dailyRun()` saves one JSON file per contractor bought (leads and skips, with the outcome) to the Drive folder `setup()` makes. See `docs/ingestion.md` |
+| Drive archive | Built and pushed. Needs the Drive consent and a `setup()` run | `gas/src/sources/shovels/archive.js`. `dailyRun()` saves one JSON file per contractor bought (leads and skips, with the outcome) to the Drive folder `setup()` makes. See `docs/ingestion.md` |
 | Dry run | Built, tested offline; not yet pushed or run in GAS | `gas/src/dryrun/`. `dryRun()` in GAS, `npm run dry-run` locally. Fakes sit at the `services` boundary (see Hard rules) |
 
 **Next step:** JJ-34 is done and live. Its first run found 0 leads in PA, so check the
