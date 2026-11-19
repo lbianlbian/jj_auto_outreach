@@ -409,3 +409,28 @@ test('kill switch: ingestion makes no Shovels calls unless it says "yes"', () =>
   assert.ok(api.billed > 0 && leads.length > 0);
   assert.deepEqual(gas.loadLeads(ss).map(r => r.contractor_id), leads.map(l => l.contractor_id));
 });
+
+test('every contractor paid for comes back as a record with its outcome, leads and skips alike', () => {
+  const {fetch} = setup();
+  const result = fetch(['CA'], 3);
+  assert.deepEqual(result.records.map(r => r.contractor.id), Object.keys(result.outcomes));
+  const record = result.records.find(r => r.contractor.id === 'C02');
+  assert.deepEqual(plain({...record, contractor: undefined}),
+                   {outcome: 'too large', state: 'CA', permit_day: '2026-10-11', search: 'electrician'});
+  assert.equal(result.records.find(r => r.contractor.id === 'C01').outcome, 'lead');
+});
+
+test('records fetched before a failure are handed back with the partial leads', () => {
+  const {api, fetch} = setup();
+  const realFetch = api.fetch;
+  let searches = 0;
+  api.fetch = (url, headers) => {
+    if (/contractors\/search/.test(url) && ++searches > 1) return {status: 400, headers: {}, body: 'boom'};
+    return realFetch(url, headers);
+  };
+  let error;
+  try { fetch(['CA', 'TX'], 50); } catch (e) { error = e; }
+  assert.ok(error, 'the second search page fails');
+  assert.ok(error.partial.records.length > 0);
+  assert.equal(error.partial.records.length, Object.keys(error.partial.outcomes).length);
+});

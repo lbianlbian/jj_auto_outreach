@@ -20,6 +20,7 @@ It reads `SHOVELS_API_KEY` from Script Properties.
 | `sources/shovels/client.js` | `ShovelsClient`: HTTP, retries, one page of contractor search, coverage counts, credit tracking |
 | `sources/shovels/leads.js` | `fetchLeads()`: picking days, state rotation and the credit-saving search loop. Also `US_STATES` |
 | `sources/shovels/filters.js` | `Blocklist` and `skipReason()`: which contractors count as leads |
+| `sources/shovels/archive.js` | The Drive archive: `ensureRecordsFolder()` (run by `setup()`) and `archiveRecords_()`, one JSON file per contractor bought |
 | `sheet/store.js` | Reading and writing the leads, search_log and blocklist tabs |
 | `sheet/schema.js`, `sheet/setup.js` | The tabs and columns, and `setupSheets()`, which creates them idempotently |
 
@@ -30,6 +31,18 @@ It reads `SHOVELS_API_KEY` from Script Properties.
 | `blocklist` | the user, by hand | Big companies and email domains to never pitch |
 
 Only `store.js` touches the Sheet, and it finds columns by header name.
+
+**Every contractor bought is saved to Drive.** After ingestion, `dailyRun()` saves one JSON
+file per contractor it paid for, leads and skipped ones alike, in the Drive folder
+"JoJoSpring Shovels records". `setup()` creates the folder and keeps its ID in Script
+Properties (`RECORDS_FOLDER_ID`), so renaming or moving it is fine. Files are named
+`<day bought>_<state>_<search>_<contractor id>.json` and hold `{fetched_on, outcome, state,
+permit_day, search, contractor}`, where `outcome` is "lead" or the skip reason and
+`contractor` is the raw Shovels record. Use them to audit runs (e.g. what the
+"no primary email" contractors do have) without buying the records again. Contractors
+fetched before a failed run are saved too. A Drive error never stops a run; it goes in the
+run_log note. Saving goes through `services.saveJson`, so the dry run lists the files
+instead of writing them. The scope is `drive.file`, which sees only files the script made.
 
 ---
 
@@ -513,7 +526,9 @@ Deliberately **not** filtered:
 - [ ] After the first live run of the two searches: GC contractors per day, how many
       `classification_derived` nulls the GC filter drops, and whether the classification
       excludes need loosening.
-- [ ] Log each skipped contractor (id, name, reason), not just counts, to make runs easier to audit.
+- [x] Log each skipped contractor, not just counts: the Drive archive saves every record bought
+      with its outcome (2026-11-19).
+- [ ] From the archive: do "no primary email" contractors have addresses in the `email` field?
 
 ## Testing
 ```
@@ -534,9 +549,12 @@ returned, the way the real API does. The tests cover:
   ignore if wrong
 - every skip reason, and Alaska and Hawaii never being searched or kept
 - blocklist matching, retries, and leads surviving a failure partway through a run
+- a record, with its outcome, for every contractor paid for, also after a failure
 
 `gas/test/sheets.test.js` covers `setupSheets()` and the store against a fake
-SpreadsheetApp, including a two-run flow through the Sheet.
+SpreadsheetApp, including a two-run flow through the Sheet. `gas/test/archive.test.js`
+covers the records folder and files against a fake DriveApp, and that a Drive failure
+never stops a run.
 
 When you change how `fetchLeads` pages through results, check `no paid contractor goes
 unused`. It catches credit waste.

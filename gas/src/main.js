@@ -5,14 +5,17 @@
  */
 
 /**
- * Create the spreadsheet if needed and add any missing tabs and columns, make the
- * dashboard key if there isn't one, and log both links. Safe to rerun.
+ * Create the spreadsheet if needed and add any missing tabs and columns, create the Drive
+ * folder for bought Shovels records if needed, make the dashboard key if there isn't one,
+ * and log the links. Safe to rerun.
  */
 function setup() {
   const properties = PropertiesService.getScriptProperties();
   const result = setupSheets(SpreadsheetApp, properties);
   console.log(result.changes.length ? result.changes.join('\n') : 'already up to date');
   console.log(`spreadsheet: ${result.spreadsheet.getUrl()}`);
+  const records = ensureRecordsFolder(DriveApp, properties);
+  console.log(`${records.created ? 'created the ' : ''}Shovels records folder: ${records.folder.getUrl()}`);
   logDashboardLink_(ensureDashboardKey(properties, () => Utilities.getUuid()));
 }
 
@@ -130,7 +133,7 @@ function checkBounces() {
  * The real outside world, as the pipeline sees it. Every effect outside this script goes
  * through one of these, so dryRun() can swap in fakes (src/dryrun/) while the pipeline
  * code stays the same. A new kind of effect (another API, Slack, a calendar) gets a key
- * here and a fake in dryrun/services.js, never a direct GmailApp or UrlFetchApp call
+ * here and a fake in runDry_ (dryrun/dry_run.js), never a direct GmailApp or UrlFetchApp call
  * elsewhere (test/dryrun.test.js checks that).
  *   spreadsheet                    the Sheet, read and written only through store.js
  *   fetch(url, headers)            all HTTP (Shovels, DNS): {status, headers, body}
@@ -138,12 +141,14 @@ function checkBounces() {
  *   today(), now()                 'yyyy-MM-dd' and 'yyyy-MM-dd HH:mm', Sheet time zone
  *   sendMail(to, subject, body)    sends one email, returns its Gmail thread ID
  *   searchMail(query, max)         [{threadId, from, subject, failedRecipients, body}]
+ *   saveJson(name, data)           saves data as a JSON file in the records folder (archive.js)
  *   shovelsApiKey
  */
 function liveServices_() {
   const properties = PropertiesService.getScriptProperties();
   const spreadsheet = openSpreadsheet(SpreadsheetApp, properties);
   const tz = spreadsheet.getSpreadsheetTimeZone();
+  let folder = null;  // the records folder, opened on the first save
   return {
     spreadsheet: spreadsheet,
     fetch: urlFetch_,
@@ -152,8 +157,19 @@ function liveServices_() {
     now: () => Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd HH:mm'),
     sendMail: gmailSend_,
     searchMail: gmailSearch_,
+    saveJson: (name, data) => {
+      folder = folder || openRecordsFolder_(properties);
+      folder.createFile(name, JSON.stringify(data, null, 2), 'application/json');
+    },
     shovelsApiKey: properties.getProperty('SHOVELS_API_KEY'),
   };
+}
+
+/** The folder setup() made. Never creates one, so a skipped setup() shows up in the run_log note. */
+function openRecordsFolder_(properties) {
+  const id = properties.getProperty(RECORDS_FOLDER_ID_PROPERTY);
+  if (!id) throw new Error('no Shovels records folder yet: run setup() in the editor');
+  return DriveApp.getFolderById(id);
 }
 
 /** Send a plain-text email and return its Gmail thread ID (sendEmail() returns nothing). */

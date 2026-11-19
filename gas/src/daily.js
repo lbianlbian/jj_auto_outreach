@@ -22,16 +22,19 @@ const DAILY_RUN_HANDLER = 'dailyRun';
 function dailyRunWith_(services) {
   if (!services.shovelsApiKey) throw new Error('Set the SHOVELS_API_KEY script property first.');
   const client = new ShovelsClient(services.shovelsApiKey, services.fetch, services.sleep);
+  const today = services.today();
   return runDaily_(services.spreadsheet, client, {
-    today: services.today(),
+    today: today,
     now: services.now,
     checkBounces: () => checkBounces_(services),
     send: leads => sendPending_(services, leads),
+    archive: records => archiveRecords_(services.saveJson, today, records),
   });
 }
 
 /**
- * One run. steps: {today, now(), checkBounces(), send(freshLeads) -> emails sent}.
+ * One run. steps: {today, now(), checkBounces(), send(freshLeads) -> emails sent, and optionally
+ * archive(records) -> {saved, error}, which gets every contractor ingestion paid for}.
  * Writes one run_log row whatever happens, including when the kill switch stops it, and
  * returns that row. Errors are logged in the row's note and then rethrown.
  */
@@ -39,6 +42,19 @@ function runDaily_(spreadsheet, client, steps) {
   const log = {ran_at: steps.now(), ingested: 'no', credits_used: 0, credits_remaining: '',
                leads: 0, emails_sent: 0, note: ''};
   const leadsBefore = loadLeads(spreadsheet).length;
+  const addNote = note => { log.note = [log.note, note].filter(Boolean).join('; '); };
+  // The archive is for visibility only, so its failures are noted and never stop the run.
+  const archive = records => {
+    if (!steps.archive || !records.length) return;
+    try {
+      const result = steps.archive(records);
+      if (result && result.error) {
+        addNote(`Drive archive saved ${result.saved} of ${records.length} records: ${result.error}`);
+      }
+    } catch (e) {
+      addNote(`Drive archive failed: ${e.message}`);
+    }
+  };
   try {
     if (!outreachEnabled(spreadsheet)) {
       log.note = 'kill switch is not "yes": nothing done';
@@ -50,14 +66,14 @@ function runDaily_(spreadsheet, client, steps) {
     let leads = [];
     if (guard.ok) {
       log.ingested = 'yes';
-      leads = ingest_(spreadsheet, client, steps.today) || [];
+      leads = ingest_(spreadsheet, client, steps.today, US_STATES, archive) || [];
     } else {
-      log.note = guard.note;
+      addNote(guard.note);
     }
     log.emails_sent = steps.send(leads);
     return log;
   } catch (e) {
-    log.note = [log.note, `error: ${e.message}`].filter(Boolean).join('; ');
+    addNote(`error: ${e.message}`);
     throw e;
   } finally {
     log.credits_used = client.creditsUsed;
@@ -88,16 +104,18 @@ function creditGuard_(client) {
 /**
  * Fetch new leads into the leads tab and return them, or return null without a single
  * Shovels call when the kill switch isn't "yes". Spends at most RUN_CREDIT_CAP credits.
+ * archive(records), if given, gets every contractor paid for, even when the run fails.
  */
-function ingest_(spreadsheet, client, today, states = US_STATES) {
+function ingest_(spreadsheet, client, today, states = US_STATES, archive = null) {
   if (!outreachEnabled(spreadsheet)) {
     console.log('kill switch is not "yes": no Shovels calls');
     return null;
   }
   const searchLog = loadSearchLog(spreadsheet);
   let leads = [];
+  let records = [];
   try {
-    leads = fetchLeads(client, states, {
+    const result = fetchLeads(client, states, {
       today: today,
       blocklist: loadBlocklist(spreadsheet),
       knownLeads: loadLeads(spreadsheet),
@@ -105,15 +123,19 @@ function ingest_(spreadsheet, client, today, states = US_STATES) {
       // Electricians and GCs in any mix; searchesForDay() alternates which goes first.
       targetLeads: 10,
       maxContractors: RUN_CREDIT_CAP,
-    }).leads;
+    });
+    leads = result.leads;
+    records = result.records;
   } catch (e) {
     // Keep the leads found before the failure: they're already paid for.
     leads = (e.partial && e.partial.leads) || [];
+    records = (e.partial && e.partial.records) || [];
     throw e;
   } finally {
     // Save even on failure so days and leads already paid for aren't fetched again.
     appendLeads(spreadsheet, leads);
     saveSearchLog(spreadsheet, searchLog);
+    if (archive) archive(records);
     console.log(`wrote ${leads.length} leads; credits used: ${client.creditsUsed}, ` +
                 `remaining: ${client.creditsRemaining}`);
   }

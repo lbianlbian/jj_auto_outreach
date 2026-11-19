@@ -75,8 +75,10 @@ function newestDayWithData(client, state, today, oldest) {
 
 /**
  * Find at least `targetLeads` new leads, from all searches together in any mix (fewer if the
- * lookback runs dry or maxContractors is hit). Returns {leads, outcomes}, where outcomes maps
- * every contractor id fetched to "lead" or the reason it was skipped. Leads carry more than
+ * lookback runs dry or maxContractors is hit). Returns {leads, outcomes, records}, where outcomes
+ * maps every contractor id fetched to "lead" or the reason it was skipped, and records has one
+ * {contractor, outcome, state, permit_day, search} per contractor paid for, in fetch order (the
+ * raw Shovels record, for the Drive archive in archive.js). Leads carry more than
  * the leads tab stores (city, project_type, which search found them, the full contractor
  * record) so the send step can fill the template.
  *
@@ -112,6 +114,7 @@ function fetchLeads(client, states, options) {
   const leadEmails = new Set(knownLeads.map(row => String(row.email || '').toLowerCase()).filter(Boolean));
   const leads = [];
   const outcomes = {};
+  const records = [];
   const skipped = {};
   let fetched = 0;
   const found = {};  // leads per search name, for the log
@@ -131,6 +134,7 @@ function fetchLeads(client, states, options) {
       if (!reason && leadEmails.has(contractor.primary_email.trim().toLowerCase())) reason = 'duplicate email';
     }
     outcomes[cid] = reason || 'lead';
+    records.push({contractor, outcome: reason || 'lead', state, permit_day: day, search: search.name});
     if (reason) {
       skipped[reason] = (skipped[reason] || 0) + 1;
       return;
@@ -209,14 +213,14 @@ function fetchLeads(client, states, options) {
     }
   } catch (e) {
     // Hand back what was found before the failure, so the caller can still save it.
-    e.partial = {leads, outcomes};
+    e.partial = {leads, outcomes, records};
     throw e;
   }
 
   if (maxContractors && fetched >= maxContractors) console.log(`reached maxContractors=${maxContractors}, stopping`);
   console.log(`${fetched} contractors fetched, ${leads.length} leads kept (${JSON.stringify(found)}); ` +
               `skipped: ${JSON.stringify(skipped)}`);
-  return {leads, outcomes};
+  return {leads, outcomes, records};
 }
 
 /** The contractor's most common permit tag besides "electrical", e.g. "new construction", or ''. */

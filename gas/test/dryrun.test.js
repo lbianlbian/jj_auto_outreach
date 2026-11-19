@@ -21,6 +21,8 @@ test('dailyRun dry run: emails and Sheet rows are described, nothing real is tou
   });
   assert.equal(report.result.emails_sent, report.emails.length);
   assert.ok(report.result.credits_used <= gas.RUN_CREDIT_CAP);
+  assert.equal(report.files.length, report.result.credits_used, 'one Drive file per contractor paid for');
+  assert.match(report.files[0].name, /^2026-11-16_[A-Z]{2}_(gc|electrician)_FAKE-.*\.json$/);
   const changes = report.sheetChanges.join('\n');
   assert.match(changes, /^leads:/m);
   assert.match(changes, /^ {2}\+ contractor_id=FAKE-/m);

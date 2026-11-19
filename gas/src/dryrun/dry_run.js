@@ -2,7 +2,7 @@
  * Dry runs: run the real pipeline code against fakes and describe every action it would
  * take. The fakes sit at the services boundary (liveServices_ in main.js), not inside any
  * stage, so the dry run doesn't know what the stages do. Each one is described by its
- * effects: HTTP calls (with their Shovels credit cost), emails, mailbox searches and Sheet
+ * effects: HTTP calls (with their Shovels credit cost), emails, mailbox searches, Drive files and Sheet
  * writes, then the net change to every tab. A stage that changes, or a new one, shows up
  * with no change here, as long as it reaches the outside world only through `services`.
  *
@@ -25,7 +25,7 @@ const DRY_RUN_ENTRIES = {
  *   world                fakeWorld_ (default: a fresh one for today)
  *   pretendOutreachOn    if the copy's kill switch isn't "yes", set it to "yes" (default true)
  *   print(text)          where output goes (default console.log)
- * Returns {notes, actions, emails, sheetChanges, result, error}. The run's error, if any,
+ * Returns {notes, actions, emails, files, sheetChanges, result, error}. The run's error, if any,
  * is reported, not thrown.
  */
 function runDry_(entry, source, options) {
@@ -34,7 +34,7 @@ function runDry_(entry, source, options) {
   const today = options.today || (() => localStamp_(new Date()).slice(0, 10));
   const now = options.now || (() => localStamp_(new Date()));
   const world = options.world || fakeWorld_(today());
-  const report = {notes: [], actions: [], emails: [], sheetChanges: [], result: undefined, error: null};
+  const report = {notes: [], actions: [], emails: [], files: [], sheetChanges: [], result: undefined, error: null};
 
   // Consecutive actions with the same group (e.g. 30 coverage checks) print as one line.
   let pending = null;
@@ -94,10 +94,14 @@ function runDry_(entry, source, options) {
           `${found.length} message(s) in the fake mailbox`);
       return found;
     },
+    saveJson: (name, data) => {
+      report.files.push({name, data});
+      say('Drive: save a contractor record to the records folder (not saved)', 'drive');
+    },
     shovelsApiKey: 'dry-run-fake-key',
   };
 
-  print('[dry run] start: fakes for Shovels, DNS and Gmail; Sheet writes go to an in-memory copy');
+  print('[dry run] start: fakes for Shovels, DNS, Gmail and Drive; Sheet writes go to an in-memory copy');
   try {
     report.result = entry(services);
   } catch (e) {
@@ -223,6 +227,8 @@ function formatDryRun_(report) {
     }
     sections.push([`[${i + 1}] To: ${email.to}`, `Subject: ${email.subject}`, '', body, ''].join('\n'));
   });
+  sections.push([`----- ${report.files.length} Drive file(s) that would be saved -----`,
+                 ...report.files.map(file => `${file.name} (${file.data.outcome})`)].join('\n'));
   sections.push(['----- Sheet rows that would change -----', ...report.sheetChanges].join('\n'));
   return sections;
 }
