@@ -9,7 +9,7 @@ See docs/proposal.md and docs/technical_spec.md note that infrastructure related
 - docs/sheets.md holds simple detail on what sheets used in the project and their columns
 
 ## Ingestion
-Using the shovels.ai API, the code here finds the emails of 10 electricians who recently filed an electric permit and have not already been found. Saved in leads sheet, make it its own subfolder next time
+Using the shovels.ai API, the code here finds the emails of 10 electricians/gcs who recently filed a residential-related permit and have not already been found. Saved in leads sheet
 
 ## Send email
 Uses a template that can also be edited by a human. Also checks email validity first.
@@ -40,7 +40,7 @@ Switching infrastructure from original render.com plan to google apps script nat
         - industrial building: 236210 / 1541
         - power and communication lines: 237130 / 1623
         - electrical wholesalers: 423610 / 5063
-    - can't have over 500 permits because then they're too large scale
+    - can't have over 500 permits (or 5000 when using personal emails) because then they're too large scale
 - type of home 
     - property_type = residential
     - not too expensive, consider using contractor's avg_job_value < x to determine or search up property value but requires 1 extra credit
@@ -48,6 +48,9 @@ Switching infrastructure from original render.com plan to google apps script nat
     - permit tag is not solar, battery, ev_charger, generator, fire_sprinkler, telecom
 - addl context in permit descriptions sent to LLM
     - consider for future
+
+## Logging
+Each execution writes logs, and shovels.ai API responses are stored in google drive in the JoJoSpring Shovels records with date, state, contractor id in the filenames. Potentially store more in the future, right now just contractor records to debug missing primary_emails. folder id: 1TXBrcLwbEuC-lEvbjAxlUHy5lTHbP9qD 
 
 #### Tasks/progress are tracked in Linear and Linear should be updated as things are done or new things to do are added. 
 

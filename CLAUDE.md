@@ -33,7 +33,7 @@ fixtures replies. It doesn't try to cover every contractor.
 | Tracking | Sent emails: done (JJ-12 writes `emailed_at`, `thread_id`). Kill switch: done (JJ-13). Reply tracking: Backlog (JJ-14), since no one has replied yet; the user watches the inbox by hand | Apps Script + Google Sheet |
 | Dashboard | Done (JJ-15). Verified live: the shared `/exec?key=` link works |  `gas/src/dashboard/dashboard.js`. `doGet()` serves a read-only summary of the Sheet as the Apps Script web app, public behind a `?key=` link |
 | Scheduling | Done (JJ-20). Triggers installed; verified live: a run completed and logged | `gas/src/daily.js`. `dailyRun()` = kill switch → bounce check → credit guard → ingestion → send → `run_log` row. `setupTriggers()` schedules it weekdays 7–8am PT |
-| Drive archive | Built and pushed. Needs the Drive consent and a `setup()` run | `gas/src/sources/shovels/archive.js`. `dailyRun()` saves one JSON file per contractor bought (leads and skips, with the outcome) to the Drive folder `setup()` makes. See `docs/ingestion.md` |
+| Drive archive | Pushed; `setup()` made the folder 2026-11-19 (JJ-38). Waiting for the first run to fill it. Agents read it through the Drive connector (see Reading the logs) | `gas/src/sources/shovels/archive.js`. `dailyRun()` saves one JSON file per contractor bought (leads and skips, with the outcome) to the Drive folder `setup()` makes. See `docs/ingestion.md` |
 | Dry run | Built, tested offline; not yet pushed or run in GAS | `gas/src/dryrun/`. `dryRun()` in GAS, `npm run dry-run` locally. Fakes sit at the `services` boundary (see Hard rules) |
 
 **Next step:** JJ-34 is done and live. Its first run found 0 leads in PA, so check the
@@ -134,6 +134,22 @@ Run): `clasp run` and `clasp logs` need a user-managed GCP project that isn't se
 (JJ-21). `clasp create` overwrites `src/appsscript.json`; restore it if that happens.
 clasp v3 renamed some commands (e.g. `update-deployment`), so check `clasp --help`
 before relying on the names above.
+
+## Reading the logs
+Agents read what runs did through the **claude.ai Google Drive** MCP connector, signed in
+to the Google account that owns the script, the Sheet and the folder (`README.md`
+"Logging"). Use it to read only: never edit, move, share or trash these files through it.
+- **`run_log` tab** of the spreadsheet "JoJoSpring outreach"
+  (ID `1VZ9zjY5LbWQmXqMeohiMdlRjxXOw1--iH7XbVTqt6Go`): one row per `dailyRun()`, with credits,
+  leads, emails sent and a note (errors, the kill switch, Drive archive failures).
+  `read_file_content` on that ID returns every tab at once, so it's large: read it once per task.
+- **"JoJoSpring Shovels records" folder** (ID `1TXBrcLwbEuC-lEvbjAxlUHy5lTHbP9qD`): one JSON
+  file per contractor bought, named `<day bought>_<state>_<search>_<permit day>_<contractor id>.json`, with
+  the outcome (lead or skip reason) and the raw Shovels record (format in `docs/ingestion.md`).
+  Find files with `search_files`, e.g. `parentId = '<folder ID>' and title contains '2026-11-20_PA'`,
+  then read one. Use these to audit a run instead of buying records again.
+- **Not reachable:** the editor's execution logs (`console.log`, e.g. the `skipped: {...}`
+  counts). Those need `clasp logs` (JJ-21), or the user copies them from the editor.
 
 ## Hard rules
 - **Shovels credits are scarce and real.** Billing is 1 credit per record returned. The
