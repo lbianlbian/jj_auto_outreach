@@ -36,7 +36,9 @@ Only `store.js` touches the Sheet, and it finds columns by header name.
 file per contractor it paid for, leads and skipped ones alike, in the Drive folder
 "JoJoSpring Shovels records". `setup()` creates the folder and keeps its ID in Script
 Properties (`RECORDS_FOLDER_ID`), so renaming or moving it is fine. Files are named
-`<day bought>_<state>_<search>_<contractor id>.json` and hold `{fetched_on, outcome, state,
+`<day bought>_<state>_<search>_<permit day>_<contractor id>.json` (the permit day since
+2026-11-28: one run can buy the same contractor on two days, and before that the second file
+got the same name) and hold `{fetched_on, outcome, state,
 permit_day, search, contractor}`, where `outcome` is "lead" or the skip reason and
 `contractor` is the raw Shovels record. Use them to audit runs (e.g. what the
 "no primary email" contractors do have) without buying the records again. Contractors
@@ -472,12 +474,23 @@ What `skipReason()` in `filters.js` does:
 - **Unshippable state:** the contractor's `address.state` is in `UNSHIPPABLE_STATES`
   (see [No Alaska or Hawaii](#no-alaska-or-hawaii)).
 - **`permit_count` of 500 or more is too large** (was "over 500" until 2026-11-17). Tesla has about 75k, NRG Clean Power about 4.4k.
+  A free-mail `primary_email` (`FREE_EMAIL_DOMAINS`: gmail, yahoo, outlook, hotmail, live,
+  msn, aol, icloud) raises the limit to `FREE_EMAIL_MAX_CONTRACTOR_PERMITS` (5,000), since
+  national firms don't use those (added 2026-11-28). Seen: DEAN/NELSON LLC (TN) on Gmail with
+  1,170 lifetime permits and `total_job_value` of about $201k, roughly $172 a permit, so lots
+  of small service permits rather than a big firm.
 - **Excluded industry:** the contractor's `naics` or `sic` is one of signs, security and
   alarms, commercial building, industrial building, power and communication lines, or
   electrical wholesalers (`EXCLUDED_NAICS` / `EXCLUDED_SIC` in `filters.js`; codes in
   [Industry codes](#industry-codes-naics-and-sic)). Null codes pass. A comma-separated value
   is split, just in case.
   Small shops have 1–200.
+- **Mechanical only:** every tag in `tag_tally` (scoped to the search) is in
+  `MECHANICAL_TAGS` (`hvac`, `heat_pump`, `plumbing`, `water_heater`, `gas`). The GC search
+  has no required tag, and a generic state license class (TN's "Contractor") gets derived as
+  `general_building_contractor`, so HVAC and plumbing shops come through it (DEAN/NELSON LLC,
+  2026-11-20, `tag_tally: {hvac: 1}`). A tally with any other tag, e.g. `{hvac, remodel}`,
+  passes. Name or email keywords ("hvac") aren't used: they'd also drop "Electric & HVAC" shops.
 - **Blocklisted company:** whole-word matching on `business_name`, `name` and `dba`
   against the blocklist tab's `company` column. Matching ignores case and punctuation, so
   "Sunrun Inc." is blocked but "Sunrunner Electric" isn't.

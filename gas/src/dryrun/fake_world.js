@@ -50,6 +50,9 @@ const FAKE_CONTRACTOR_KINDS = [
   {label: 'national firm (too large)', make: n => ({
     business_name: `FAKE MEGACORP ELECTRICAL ${n}`, primary_email: `bids@fake-megacorp-${n}.example`,
     permit_count: 9000, tag_tally: {electrical: 900}})},
+  {label: 'HVAC shop labeled a GC (mechanical only)', make: n => ({
+    business_name: `FAKE COOL AIR HVAC ${n} LLC`, primary_email: `fakecoolair${n}@fake-freemail.example`,
+    classification_derived: ['general_building_contractor'], permit_count: 30, tag_tally: {hvac: 1}})},
   {label: 'no email on file', make: n => ({
     business_name: `FAKE NO EMAIL ELECTRIC ${n}`, primary_email: '',
     permit_count: 10, tag_tally: {electrical: 3}})},

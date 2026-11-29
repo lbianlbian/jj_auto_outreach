@@ -43,13 +43,13 @@ test('a records folder that can\'t be opened is an error, not a second folder', 
   assert.equal(drive.created, 0);
 });
 
-test('each record is one file named by purchase day, state, search and id, holding the raw record', () => {
+test('each record is one file named by purchase day, state, search, permit day and id, holding the raw record', () => {
   const gas = loadGas();
   const saved = [];
   const result = gas.archiveRecords_((name, data) => saved.push({name, data}), '2026-11-18',
                                      [record('C1', 'no primary email'), record('C/2', 'lead')]);
   assert.deepEqual(result, {saved: 2, error: ''});
-  assert.deepEqual(saved.map(f => f.name), ['2026-11-18_PA_gc_C1.json', '2026-11-18_PA_gc_C_2.json']);
+  assert.deepEqual(saved.map(f => f.name), ['2026-11-18_PA_gc_2026-11-09_C1.json', '2026-11-18_PA_gc_2026-11-09_C_2.json']);
   assert.deepEqual(saved[0].data, {fetched_on: '2026-11-18', outcome: 'no primary email', state: 'PA',
                                    permit_day: '2026-11-09', search: 'gc',
                                    contractor: {id: 'C1', primary_email: null, email: 'a@b.co, c@d.co'}});

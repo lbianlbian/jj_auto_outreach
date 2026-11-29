@@ -32,12 +32,13 @@ function ensureRecordsFolder(driveApp, properties) {
 
 /**
  * One record from fetchLeads as a Drive file: {name, data}. Names start with the day it was
- * bought, so sorting by name in Drive shows purchase order.
+ * bought, so sorting by name in Drive shows purchase order. The permit day is in the name
+ * because one run can buy the same contractor on several days (each is billed).
  */
 function recordFile_(fetchedOn, record) {
   const id = String(record.contractor.id).replace(/[^A-Za-z0-9_-]/g, '_');
   return {
-    name: `${fetchedOn}_${record.state}_${record.search}_${id}.json`,
+    name: `${fetchedOn}_${record.state}_${record.search}_${record.permit_day}_${id}.json`,
     data: {
       fetched_on: fetchedOn,
       outcome: record.outcome,

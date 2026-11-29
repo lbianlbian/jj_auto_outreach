@@ -347,6 +347,38 @@ for (const [fields, reason] of [
   });
 }
 
+// Free-mail shops get a higher size limit (FREE_EMAIL_MAX_CONTRACTOR_PERMITS), but only up to it.
+for (const [email, permitCount, reason] of [
+  ['deannelsonhvac@gmail.com', 1170, null],  // the TN shop from the 2026-11-20 run
+  ['Bob@Yahoo.com', 1170, null],  // case doesn't matter
+  ['bob@outlook.com', 4999, null],
+  ['bob@gmail.com', 5000, 'too large'],  // hard ceiling
+  ['bob@shop.com', 1170, 'too large'],  // a business domain keeps the normal limit
+  ['bob@gmail.co', 1170, 'too large'],  // whole domains only
+]) {
+  test(`free-mail size limit: ${email} with ${permitCount} permits`, () => {
+    const {gas} = setup();
+    assert.equal(gas.skipReason({primary_email: email, permit_count: permitCount}, gas.MAX_CONTRACTOR_PERMITS,
+                                new gas.Blocklist()), reason);
+  });
+}
+
+// tag_tally counts the permits that matched the search; only-mechanical means an HVAC or plumbing shop.
+for (const [tagTally, reason] of [
+  [{hvac: 1}, 'mechanical only'],  // DEAN/NELSON LLC, TN, labeled a GC by Shovels
+  [{hvac: 2, plumbing: 1, water_heater: 1, heat_pump: 1, gas: 1}, 'mechanical only'],
+  [{hvac: 3, remodel: 1}, null],  // a remodel that also has hvac
+  [{electrical: 2, hvac: 5}, null],
+  [{}, null],  // empty tally passes
+  [undefined, null],
+]) {
+  test(`mechanical-only tags: ${JSON.stringify(tagTally)}`, () => {
+    const {gas} = setup();
+    const contractor = {primary_email: 'bob@shop.com', permit_count: 5, tag_tally: tagTally};
+    assert.equal(gas.skipReason(contractor, gas.MAX_CONTRACTOR_PERMITS, new gas.Blocklist()), reason);
+  });
+}
+
 for (const [contractor, blocked] of [
   [{business_name: 'SUNRUN INSTALLATION SERVICES INC.'}, true],
   [{business_name: 'AT&T SERVICES'}, true],
