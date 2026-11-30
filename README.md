@@ -48,6 +48,7 @@ Switching infrastructure from original render.com plan to google apps script nat
     - permit tag is not solar, battery, ev_charger, generator, fire_sprinkler, telecom
 - addl context in permit descriptions sent to LLM
     - consider for future
+- and also new search for funeral homes through Hunter
 
 ## Logging
 Each execution writes logs, and shovels.ai API responses are stored in google drive in the JoJoSpring Shovels records with date, state, contractor id in the filenames. Potentially store more in the future, right now just contractor records to debug missing primary_emails. folder id: 1TXBrcLwbEuC-lEvbjAxlUHy5lTHbP9qD 
@@ -60,6 +61,7 @@ See dashboard: https://script.google.com/macros/s/AKfycbzttfPqnnnXb2tb15BGEfOeQr
 - SIGNCRAFT PREMIER IDENTITY SOLUTIONS INC. replied that they usually only buy from wholesale lighting distributers but willing to keep Jojospring in mind
 - JARRETT ELECTRIC LLC made an account on Jojospring but did not make a purchase, put https://jojospring.com/index.php?main_page=product_info&cPath=2_8&products_id=2131 and https://jojospring.com/index.php?main_page=product_info&cPath=2_8&products_id=2394 in her cart
 - before the emails started, Alan Bieberstein from https://cornerstoneelectricaz.com/our-team/ purchased from Jojospring
+    - replied that he bought it for his office, not for a job
 
 ## Future notes
 - curl -o abc.html "https://www.abc.ca.gov/licensing/licensing-reports/issued-licenses/?RPTTYPE=1&RPTDATE=11/12/2026" generated abc.html which gives the addresses of recently opened bars. Sending mail to them by API could be worth trying

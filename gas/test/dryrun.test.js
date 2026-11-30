@@ -19,15 +19,22 @@ test('dailyRun dry run: emails and Sheet rows are described, nothing real is tou
     assert.match(email.to, /fake/);
     assert.doesNotMatch(`${email.subject}\n${email.body}`, /\[[^\]]+\]|\{\w+\}/, 'every slot and placeholder filled');
   });
-  assert.equal(report.result.emails_sent, report.emails.length);
-  assert.ok(report.result.credits_used <= gas.RUN_CREDIT_CAP);
-  assert.equal(report.files.length, report.result.credits_used, 'one Drive file per contractor paid for');
+  const [shovels, hunter] = report.result;
+  assert.equal(shovels.source, 'shovels');
+  assert.equal(hunter.source, 'hunter');
+  assert.equal(shovels.emails_sent + hunter.emails_sent, report.emails.length);
+  assert.ok(hunter.emails_sent > 0, 'funeral homes are emailed too');
+  assert.ok(shovels.credits_used <= gas.RUN_CREDIT_CAP);
+  assert.ok(hunter.credits_used <= gas.HUNTER_SEARCHES_PER_RUN);
+  assert.equal(report.files.length, shovels.credits_used + hunter.credits_used, 'one Drive file per record paid for');
   assert.match(report.files[0].name, /^2026-11-16_[A-Z]{2}_(gc|electrician)_\d{4}-\d{2}-\d{2}_FAKE-.*\.json$/);
   const changes = report.sheetChanges.join('\n');
   assert.match(changes, /^leads:/m);
-  assert.match(changes, /^ {2}\+ contractor_id=FAKE-/m);
+  assert.match(changes, /^ {2}\+ campaign=contractors, contractor_id=FAKE-/m);
   assert.match(changes, /^ {2}~ FAKE-OLD-2: email_success "" -> "no"/m, 'the fake bounce is caught');
-  assert.match(changes, /^run_log:\n {2}\+ ran_at=2026-11-16 07:30, ingested=yes/m);
+  assert.match(changes, /^run_log:\n {2}\+ source=shovels, ran_at=2026-11-16 07:30, ingested=yes.*\n {2}\+ source=hunter, ran_at=2026-11-16 07:30, ingested=yes/m);
+  assert.match(changes, /campaign=funeral_homes, contractor_id=fake-familyfh\.example.*email=jane@fake-familyfh\.example/);
+  assert.ok(report.actions.some(a => /Hunter \/discover \(excluding .*AK.*HI/.test(a)), 'Alaska and Hawaii left out');
   assert.ok(report.actions.some(a => /Shovels \/contractors\/search .* would cost \d+ credits/.test(a)));
   // The real services don't exist in Node, so a stage calling one directly would have thrown.
   assert.throws(() => gas.GmailApp, /GmailApp is not defined/);
@@ -43,7 +50,7 @@ test('every DRY_RUN_ENTRIES entry point runs on the fake Sheet without error', (
 test('the source Sheet is only read: rows and kill switch unchanged, the copy pretends "yes"', () => {
   const gas = loadGas();
   const ss = gas.setupSheets(new FakeSpreadsheetApp(), new FakeProperties()).spreadsheet;
-  ss.getSheetByName('template').getRange(2, 1, 1, 2).setValues([['Hi {company}', 'Fixtures for {state}.']]);
+  ss.getSheetByName('template').getRange(2, 2, 1, 2).setValues([['Hi {company}', 'Fixtures for {state}.']]);
   const before = ss.sheets.map(sheet => [sheet.name, JSON.stringify(sheet.rows())]);
 
   const report = gas.runDry_(gas.DRY_RUN_ENTRIES.dailyRun, ss, clock);
@@ -57,7 +64,7 @@ test('the source Sheet is only read: rows and kill switch unchanged, the copy pr
 test('a run that would fail is reported, not thrown, with what it did before failing', () => {
   const gas = loadGas();
   const ss = gas.setupSheets(new FakeSpreadsheetApp(), new FakeProperties()).spreadsheet;
-  ss.getSheetByName('template').getRange(2, 1, 1, 2).setValues([['Hi {state}', 'From [your name]']]);
+  ss.getSheetByName('template').getRange(2, 2, 1, 2).setValues([['Hi {state}', 'From [your name]']]);
   const report = gas.runDry_(gas.DRY_RUN_ENTRIES.dailyRun, ss, clock);
   assert.match(report.error, /Fill in \[your name\]/);
   assert.equal(report.emails.length, 0);

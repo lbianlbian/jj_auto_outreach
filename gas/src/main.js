@@ -35,8 +35,10 @@ function logDashboardLink_(key) {
 /**
  * LIVE: what the weekday trigger runs (see setupTriggers), and the way to run ingestion by
  * hand. If the kill switch says "yes": checks bounces, spends up to RUN_CREDIT_CAP Shovels
- * credits when the free /usage check shows at least MIN_CREDITS_TO_RUN left, then emails
- * the new leads and any unsent ones. Every run, even a skipped one, gets a run_log row.
+ * credits when the free /usage check shows at least MIN_CREDITS_TO_RUN left,
+ * then (with HUNTER_API_KEY set) up to HUNTER_SEARCHES_PER_RUN Hunter searches for funeral
+ * homes, then emails the new leads and any unsent ones. Every run, even a skipped one, gets
+ * a run_log row per source.
  * dryRun() runs the same code against fakes.
  */
 function dailyRun() {
@@ -107,17 +109,25 @@ function sendPendingEmails() {
   sendPending_(liveServices_(), []);
 }
 
+// Sample leads for sendTestEmail(), one per campaign.
+const SAMPLE_LEADS = {
+  contractors: {name: 'SAMPLE ELECTRIC INC', state: 'CA', city: 'FRESNO', project_type: 'remodel'},
+  funeral_homes: {name: 'Sample Family Funeral Home', campaign: 'funeral_homes'},
+};
+
 /**
- * Send the template, filled for a sample California lead, to your own address so you can
+ * Send each campaign's template, filled for a sample lead, to your own address so you can
  * see what leads get. Works while [placeholders] are still unfilled; ignores the kill switch.
  */
 function sendTestEmail() {
   const services = liveServices_();
-  const email = fillTemplate(loadTemplate(services.spreadsheet),
-                             {name: 'SAMPLE ELECTRIC INC', state: 'CA', city: 'FRESNO', project_type: 'remodel'});
   const me = Session.getEffectiveUser().getEmail();
-  services.sendMail(me, `[TEST] ${email.subject}`, email.body);
-  console.log(`sent a test email to ${me}`);
+  const templates = loadTemplates(services.spreadsheet);
+  Object.keys(templates).forEach(campaign => {
+    const email = fillTemplate(templates[campaign], SAMPLE_LEADS[campaign] || {campaign});
+    services.sendMail(me, `[TEST ${campaign}] ${email.subject}`, email.body);
+    console.log(`sent a ${campaign} test email to ${me}`);
+  });
 }
 
 /**
@@ -136,13 +146,14 @@ function checkBounces() {
  * here and a fake in runDry_ (dryrun/dry_run.js), never a direct GmailApp or UrlFetchApp call
  * elsewhere (test/dryrun.test.js checks that).
  *   spreadsheet                    the Sheet, read and written only through store.js
- *   fetch(url, headers)            all HTTP (Shovels, DNS): {status, headers, body}
+ *   fetch(url, headers, request)   all HTTP (Shovels, Hunter, DNS): {status, headers, body}. A GET
+ *                                  unless request = {method, body} (body a JSON string)
  *   sleep(ms)
  *   today(), now()                 'yyyy-MM-dd' and 'yyyy-MM-dd HH:mm', Sheet time zone
  *   sendMail(to, subject, body)    sends one email, returns its Gmail thread ID
  *   searchMail(query, max)         [{threadId, from, subject, failedRecipients, body}]
  *   saveJson(name, data)           saves data as a JSON file in the records folder (archive.js)
- *   shovelsApiKey
+ *   shovelsApiKey, hunterApiKey    from Script Properties; no Hunter key means no Hunter step
  */
 function liveServices_() {
   const properties = PropertiesService.getScriptProperties();
@@ -162,6 +173,7 @@ function liveServices_() {
       folder.createFile(name, JSON.stringify(data, null, 2), 'application/json');
     },
     shovelsApiKey: properties.getProperty('SHOVELS_API_KEY'),
+    hunterApiKey: properties.getProperty('HUNTER_API_KEY'),
   };
 }
 
@@ -185,9 +197,15 @@ function gmailSearch_(query, max) {
   })));
 }
 
-/** UrlFetchApp in the shape ShovelsClient expects: {status, headers (lowercased), body}. */
-function urlFetch_(url, headers) {
-  const resp = UrlFetchApp.fetch(url, {headers: headers, muteHttpExceptions: true});
+/**
+ * UrlFetchApp in the shape the clients expect: {status, headers (lowercased), body}.
+ * request = {method, body} sends a JSON body (Hunter's POSTs); without it, a GET.
+ */
+function urlFetch_(url, headers, request) {
+  const options = {headers: headers, muteHttpExceptions: true};
+  if (request) Object.assign(options, {method: request.method.toLowerCase(), payload: request.body,
+                                        contentType: 'application/json'});
+  const resp = UrlFetchApp.fetch(url, options);
   const lower = {};
   const raw = resp.getAllHeaders();
   Object.keys(raw).forEach(name => { lower[name.toLowerCase()] = raw[name]; });

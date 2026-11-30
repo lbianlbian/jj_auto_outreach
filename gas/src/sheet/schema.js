@@ -17,8 +17,10 @@ const SCHEMA = {
   // zip_code is the contractor's address, to match a later order that never replied to the email.
   // email_success: blank until checked, "no" if the domain takes no mail or the email bounced,
   // "yes" if it was sent and no bounce has come back (see bounces.js).
+  // campaign (campaigns.js) picks the template row; blank means "contractors". Hunter leads
+  // have contractor_id = the company's domain and a blank zip_code.
   leads: {
-    columns: ['contractor_id', 'emailed_at', 'name', 'thread_id', 'zip_code', 'email_success', 'email'],
+    columns: ['campaign', 'contractor_id', 'emailed_at', 'name', 'thread_id', 'zip_code', 'email_success', 'email'],
   },
   // Days already searched per state, as inclusive date ranges. A state with no data gets
   // a row with blank start/end so searched_at still rotates it to the back.
@@ -27,8 +29,9 @@ const SCHEMA = {
   },
   // One row per dailyRun(), skipped runs included: the record of every credit spent.
   // ingested is "yes" when the credit guard let ingestion run; note says why not, or what failed.
+  // One row per source (shovels, hunter) per run; credits are that source's. Blank source means shovels.
   run_log: {
-    columns: ['ran_at', 'ingested', 'credits_used', 'credits_remaining', 'leads', 'emails_sent', 'note'],
+    columns: ['source', 'ran_at', 'ingested', 'credits_used', 'credits_remaining', 'leads', 'emails_sent', 'note'],
   },
   // Companies and email domains never to pitch. The two columns are independent lists.
   blocklist: {
@@ -54,14 +57,17 @@ const SCHEMA = {
       ],
     },
   },
-  // The pitch email, hand-edited: subject in A2, body in B2. Slots in {braces} are filled per
+  // The pitch emails, hand-edited: a subject and body per row. Slots in {braces} are filled per
   // lead (see TEMPLATE_SLOTS in send.js); anything still in [square brackets] blocks sending.
-  // The seed body is the user's docs/template.txt (2026-11-17); keep the two in step. It's
-  // written only when the tab is first created, so an existing Sheet's template changes by hand.
+  // One row per campaign (campaigns.js); a blank campaign means "contractors". The contractors
+  // body is the user's docs/template.txt (2026-11-17); keep the two in step. Seeds are written
+  // only when the tab is first created, so an existing Sheet's templates change by hand.
+  // Hunter leads have no permit, state or city, so the funeral_homes row uses only {company}.
   template: {
-    columns: ['subject', 'body'],
+    columns: ['campaign', 'subject', 'body'],
     seed: {
-      subject: ['Light fixtures for your project in {state}'],
+      campaign: ['contractors', 'funeral_homes'],
+      subject: ['Light fixtures for your project in {state}', 'Lighting for {company}'],
       body: [[
         'Hi there,',
         '',
@@ -83,6 +89,26 @@ const SCHEMA = {
           'discounted bundle for you.',
         '',
         'Wishing you the best with the project, and we hope we can help!',
+        '',
+        'Wesley',
+        '3018 Durfee Ave, Ste C',
+        'El Monte, CA 91732',
+        '',
+        `P.S. If you don't want to hear from me, reply "no thanks" and I won't email again.`,
+      ].join('\n'), [
+        'Hi there,',
+        '',
+        "I'm Wesley, a student helping out with my dad's small online lighting store, JoJoSpring. " +
+          'I came across {company} and wanted to reach out, since chapels, visitation rooms and ' +
+          'lobbies are where the right lighting helps families feel welcome.',
+        '',
+        'We sell quality chandeliers, pendants and wall sconces at lower prices than Home Depot or ' +
+          'Wayfair, with free shipping. You can see everything at https://www.jojospring.com.',
+        '',
+        "If you're updating a room or need several matching fixtures, just reply to this email and " +
+          "we'll put together a discounted bundle for you.",
+        '',
+        'Thank you for the care you give families, and we hope we can help!',
         '',
         'Wesley',
         '3018 Durfee Ave, Ste C',

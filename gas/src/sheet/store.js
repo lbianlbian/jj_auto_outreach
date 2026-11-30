@@ -27,7 +27,7 @@ function appendLeads(spreadsheet, leads) {
   const sheet = sheet_(spreadsheet, 'leads');
   const rows = leads.map(lead => ({
     contractor_id: lead.contractor_id, name: lead.name, email: lead.email, emailed_at: lead.emailed_at || '',
-    thread_id: lead.thread_id || '', zip_code: lead.zip_code || '',
+    thread_id: lead.thread_id || '', zip_code: lead.zip_code || '', campaign: campaignOf(lead),
   }));
   writeRows_(sheet, sheet.getLastRow() + 1, rows);
 }
@@ -64,11 +64,26 @@ function appendRunLog(spreadsheet, row) {
   writeRows_(sheet, sheet.getLastRow() + 1, [row]);
 }
 
-/** The pitch email as {subject, body}, from the template tab's first row. */
-function loadTemplate(spreadsheet) {
-  const row = readRows_(sheet_(spreadsheet, 'template'))[0];
-  if (!row || !row.subject || !row.body) throw new Error('The template tab needs a subject and a body in row 2.');
-  return {subject: row.subject, body: row.body};
+/**
+ * Each campaign's pitch email, {campaign: {subject, body}}, from the template tab. A row with
+ * a blank campaign is the DEFAULT_CAMPAIGN's; when two rows name the same campaign, the first wins.
+ * Rows missing a subject or body are left out.
+ */
+function loadTemplates(spreadsheet) {
+  const templates = {};
+  readRows_(sheet_(spreadsheet, 'template')).forEach(row => {
+    const campaign = campaignOf(row);
+    if (row.subject && row.body && !templates[campaign]) templates[campaign] = {subject: row.subject, body: row.body};
+  });
+  return templates;
+}
+
+/** One campaign's pitch email as {subject, body} (default: DEFAULT_CAMPAIGN). Throws if it has no row. */
+function loadTemplate(spreadsheet, campaign) {
+  campaign = campaign || DEFAULT_CAMPAIGN;
+  const template = loadTemplates(spreadsheet)[campaign];
+  if (!template) throw new Error(`The template tab needs a row with a subject and body for campaign "${campaign}".`);
+  return template;
 }
 
 /** True only when the kill switch cell (A2) says "yes"; anything else means stop. */

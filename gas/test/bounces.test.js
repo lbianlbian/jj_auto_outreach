@@ -35,7 +35,7 @@ test('a lead on a dead domain is not emailed, and its domain is looked up once',
   const result = gas.sendEmails(
     [{contractor_id: 'C01', email: 'a@dead.com'}, {contractor_id: 'C02', email: 'b@DEAD.com'},
      {contractor_id: 'C03', email: 'c@live.com'}, {contractor_id: 'C04', email: 'd@flaky.com'}],
-    {subject: 'Hi', body: 'Hello'}, gas.loadBlocklist(ss),
+    {contractors: {subject: 'Hi', body: 'Hello'}}, gas.loadBlocklist(ss),
     to => { outbox.push(to); return `thread-${outbox.length}`; },
     {now: () => 'now', maxEmails: 20, onUndeliverable: id => undeliverable.push(id),
      mailServer: domain => { lookups.push(domain); return {'dead.com': false, 'live.com': true}[domain] ?? null; }});

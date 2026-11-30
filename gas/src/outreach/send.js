@@ -92,22 +92,33 @@ function pendingLeads(rows, freshLeads) {
 }
 
 /**
- * Email each lead, up to maxEmails, skipping any the blocklist now catches (it may have
- * been edited since the lead was found). mailer(to, subject, body) sends and returns the
- * Gmail thread ID. Optional mailServer(domain) is hasMailServer() bound to a fetch: a lead
- * whose domain gets false isn't sent and is passed to onUndeliverable.
- * Returns {sent: [{contractor_id, emailed_at, thread_id}], blocked: [ids], undeliverable: [ids]}.
+ * Email each lead, up to maxEmails, with its campaign's template from templates
+ * ({campaign: {subject, body}}, see loadTemplates), skipping any the blocklist now catches
+ * (it may have been edited since the lead was found) and any whose campaign has no template
+ * (they stay pending). mailer(to, subject, body) sends and returns the Gmail thread ID.
+ * Optional mailServer(domain) is hasMailServer() bound to a fetch: a lead whose domain gets
+ * false isn't sent and is passed to onUndeliverable.
+ * Returns {sent: [{contractor_id, emailed_at, thread_id, campaign}], blocked: [ids],
+ * undeliverable: [ids], noTemplate: [ids]}.
  */
-function sendEmails(leads, template, blocklist, mailer, options) {
+function sendEmails(leads, templates, blocklist, mailer, options) {
   const {now, maxEmails, onSent, mailServer, onUndeliverable} = options;
-  checkTemplate(template);  // before any send, so a bad template sends nothing
+  // Every template this run needs, checked before any send, so a bad template sends nothing.
+  [...new Set(leads.filter(lead => !lead.emailed_at).map(campaignOf))]
+    .filter(campaign => templates[campaign]).forEach(campaign => checkTemplate(templates[campaign]));
   const sent = [];
   const blocked = [];
   const undeliverable = [];
+  const noTemplate = [];
   const servers = {};  // domain -> mailServer's answer, so each domain is looked up once a run
   for (const lead of leads) {
     if (lead.emailed_at) continue;
     if (sent.length >= maxEmails) break;
+    const campaign = campaignOf(lead);
+    if (!templates[campaign]) {
+      noTemplate.push(lead.contractor_id);
+      continue;
+    }
     if (blockedLead_(lead, blocklist)) {
       blocked.push(lead.contractor_id);
       continue;
@@ -121,27 +132,27 @@ function sendEmails(leads, template, blocklist, mailer, options) {
         continue;
       }
     }
-    const email = fillTemplate(template, lead);
+    const email = fillTemplate(templates[campaign], lead);
     const record = {contractor_id: lead.contractor_id, emailed_at: now(),
-                    thread_id: mailer(lead.email, email.subject, email.body)};
+                    thread_id: mailer(lead.email, email.subject, email.body), campaign};
     if (onSent) onSent(record);
     sent.push(record);
   }
-  return {sent, blocked, undeliverable};
+  return {sent, blocked, undeliverable, noTemplate};
 }
 
 /**
  * Email pending leads, marking each row as soon as its email goes out. freshLeads fill the
- * slots. Returns how many were sent. services: see liveServices_ in main.js.
+ * slots. Returns the sent records ({contractor_id, campaign, ...}). services: see liveServices_ in main.js.
  */
 function sendPending_(services, freshLeads) {
   const spreadsheet = services.spreadsheet;
   if (!outreachEnabled(spreadsheet)) {
     console.log('kill switch is not "yes": no emails sent');
-    return 0;
+    return [];
   }
   checkBounces_(services);  // catches the last run's bounces
-  const result = sendEmails(pendingLeads(loadLeads(spreadsheet), freshLeads), loadTemplate(spreadsheet),
+  const result = sendEmails(pendingLeads(loadLeads(spreadsheet), freshLeads), loadTemplates(spreadsheet),
                             loadBlocklist(spreadsheet), services.sendMail, {
     now: services.now,
     maxEmails: MAX_EMAILS_PER_RUN,
@@ -151,8 +162,9 @@ function sendPending_(services, freshLeads) {
   });
   console.log(`sent ${result.sent.length} emails` +
               (result.blocked.length ? `; blocklisted, not sent: ${result.blocked.join(', ')}` : '') +
-              (result.undeliverable.length ? `; no mail server, not sent: ${result.undeliverable.join(', ')}` : ''));
-  return result.sent.length;
+              (result.undeliverable.length ? `; no mail server, not sent: ${result.undeliverable.join(', ')}` : '') +
+              (result.noTemplate.length ? `; no template row for their campaign, not sent: ${result.noTemplate.join(', ')}` : ''));
+  return result.sent;
 }
 
 function blockedLead_(lead, blocklist) {

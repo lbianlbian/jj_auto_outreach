@@ -16,7 +16,7 @@ function fresh({killSwitch = 'yes', usedBefore = 0} = {}) {
     today: TODAY,
     now: () => '2026-10-21 07:05',
     checkBounces: () => steps.push('bounces'),
-    send: leads => { steps.push(`send ${leads.length}`); return leads.length; },
+    send: leads => { steps.push(`send ${leads.length}`); return leads; },
   });
   return {gas, ss, api, steps, run};
 }
@@ -34,12 +34,13 @@ test('kill switch off: no Shovels calls, no Gmail steps, but the run is logged',
   assert.equal(api.calls.length, 0);
   assert.deepEqual(steps, []);
   assert.deepEqual(readTab(ss, 'run_log'), [{ran_at: '2026-10-21 07:05', ingested: 'no', credits_used: '0',
-    credits_remaining: '', leads: '0', emails_sent: '0', note: 'kill switch is not "yes": nothing done'}]);
+    credits_remaining: '', leads: '0', emails_sent: '0', note: 'kill switch is not "yes": nothing done',
+    source: 'shovels'}]);
 });
 
 test('enough credits: bounces, then ingestion within the cap, then sending, all logged', () => {
   const {gas, api, steps, run, ss} = fresh({usedBefore: 465});  // 35 left, like the live account
-  const log = run();
+  const [log] = run();
 
   assert.equal(api.calls[0].path, '/usage');  // the guard asks before anything is spent
   assert.ok(api.billed > 0 && api.billed <= gas.RUN_CREDIT_CAP, `billed ${api.billed}`);
@@ -87,7 +88,7 @@ test('an unreadable balance skips ingestion (fails closed)', () => {
   const realFetch = api.fetch;
   api.fetch = (url, headers) => (url.includes('/usage') ? {status: 401, headers: {}, body: 'nope'} : realFetch(url, headers));
   gas.runDaily_(ss, new gas.ShovelsClient('k', api.fetch), {
-    today: TODAY, now: () => 'now', checkBounces: () => {}, send: () => 0,
+    today: TODAY, now: () => 'now', checkBounces: () => {}, send: () => [],
   });
   assert.equal(paid(api), 0);
   assert.match(readTab(ss, 'run_log')[0].note, /credit check failed, ingestion skipped: HTTP 401/);

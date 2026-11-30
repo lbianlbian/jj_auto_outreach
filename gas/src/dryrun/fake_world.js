@@ -1,5 +1,5 @@
 /**
- * The fake outside world a dry run talks to: Shovels, DNS and a Gmail mailbox, plus a fake
+ * The fake outside world a dry run talks to: Shovels, Hunter, DNS and a Gmail mailbox, plus a fake
  * Sheet for running the dry run offline (npm run dry-run). Nothing here is real, and every
  * fake name and address says "fake" so a stray one is easy to spot.
  *
@@ -58,14 +58,37 @@ const FAKE_CONTRACTOR_KINDS = [
     permit_count: 10, tag_tally: {electrical: 3}})},
 ];
 
+// Kinds of company the fake Hunter Discover returns, in this order, so a run sees each Hunter
+// filter at work. campaigns.js and sources/hunter/leads.js decide what happens to each.
+const FAKE_HUNTER_KINDS = [
+  {label: 'state funeral directors association (name filter)', organization: 'Fake State Funeral Directors Association',
+   domain: 'fake-fda.example', emails: []},
+  {label: 'mortuary school (.edu)', organization: 'Fake College of Mortuary Science', domain: 'fake-mortuary.edu', emails: []},
+  {label: 'family funeral home, owner listed', organization: 'Fake Family Funeral Home', domain: 'fake-familyfh.example',
+   emails: [{value: 'info@fake-familyfh.example', type: 'generic', confidence: 95},
+            {value: 'jane@fake-familyfh.example', type: 'personal', confidence: 88, decision_maker: true,
+             position: 'Owner and Funeral Director'},
+            {value: 'sam@fake-familyfh.example', type: 'personal', confidence: 93, decision_maker: false,
+             position: 'Office Manager'}]},
+  {label: 'cemetery, generic email only', organization: 'Fake Hillside Cemetery Association', domain: 'fake-hillside.example',
+   emails: [{value: 'office@fake-hillside.example', type: 'generic', confidence: 90}]},
+  {label: 'mortuary with an invalid address only', organization: 'Fake Valley Mortuary', domain: 'fake-valley.example',
+   emails: [{value: 'old@fake-valley.example', type: 'personal', confidence: 70, verification: {status: 'invalid'}}]},
+  {label: 'funeral home on a dead domain', organization: 'Fake Lakeside Funeral Home', domain: 'fake-nomx-lakeside.example',
+   emails: [{value: 'director@fake-nomx-lakeside.example', type: 'personal', confidence: 80, decision_maker: true,
+             position: 'Funeral Director'}]},
+  {label: 'cremation service (past the cap: waits for a later run)', organization: 'Fake Simple Cremation',
+   domain: 'fake-cremation.example', emails: [{value: 'care@fake-cremation.example', type: 'generic', confidence: 85}]},
+];
+
 // Fake contractors per state per day, and how many days behind "today" the newest fake permits are
 // (real Shovels data runs ~9 days late; see docs/ingestion.md).
 const FAKE_CONTRACTORS_PER_DAY = 5;
 const FAKE_DATA_LAG_DAYS = 9;
 
 /**
- * options: {creditLimit, creditsUsed, mailbox: [messages searchMail can find]}.
- * Returns {request(url, headers) -> {response, description, group}, searchMail(query, max), billed}.
+ * options: {creditLimit, creditsUsed, hunterCredits, mailbox: [messages searchMail can find]}.
+ * Returns {request(url, headers, request) -> {response, description, group}, searchMail(query, max), billed, hunter}.
  */
 function fakeWorld_(today, options) {
   options = options || {};
@@ -76,6 +99,7 @@ function fakeWorld_(today, options) {
     oldestDay: addDays(today, -60),
     mailbox: options.mailbox || [],
     billed: 0,
+    hunter: {credits: options.hunterCredits === undefined ? 45 : options.hunterCredits, lists: [], companies: {}},
   };
 
   /** The fake contractors with a permit in `state` on `day`, sorted by id like the real API. */
@@ -100,9 +124,13 @@ function fakeWorld_(today, options) {
     return list;
   };
 
-  world.request = (url, headers) => {
+  world.request = (url, headers, request) => {
     const parsed = parseUrl_(url);
     if (parsed.host === 'api.shovels.ai') return fakeShovels_(world, parsed.path.replace(/^\/v2/, ''), parsed.params);
+    if (parsed.host === 'api.hunter.io') {
+      return fakeHunter_(world.hunter, request ? request.method : 'GET', parsed.path.replace(/^\/v2/, ''),
+                         parsed.params, request ? JSON.parse(request.body || '{}') : {});
+    }
     if (parsed.host === 'dns.google') return fakeDns_(parsed.params.name);
     throw new Error(`dry run: no fake for ${parsed.host}${parsed.path}. Add one to src/dryrun/fake_world.js ` +
                     'so dry runs never reach a real service.');
@@ -155,6 +183,70 @@ function fakeShovels_(world, path, params) {
           description: `Shovels ${path}: not faked, answered 404. Add a fake to src/dryrun/fake_world.js`};
 }
 
+/**
+ * Hunter: free /account, /discover, /companies and /company-lists, and the paid /domain-search.
+ * Discover leaves out companies on the excluded lists, like the real API, so the dry run shows
+ * the company list doing its job. state: {credits, lists: [{id, name, domains}], companies}.
+ */
+function fakeHunter_(state, method, path, params, body) {
+  const json = (data, status, headers) => ({status: status || 200, headers: headers || {}, body: JSON.stringify({data})});
+  const listOf = id => state.lists.filter(list => String(list.id) === String(id))[0];
+  const listed = 'Hunter: save companies and add them to the campaign\'s list (free)';
+  if (path === '/account') {
+    return {response: json({plan_name: 'Fake', reset_date: '2099-01-01',
+                            requests: {credits: {used: 0, available: 50, remaining: state.credits}}}),
+            description: `Hunter /account: ${state.credits} credits left (free)`};
+  }
+  if (path === '/discover') {
+    const lists = (body.company_lists || {}).exclude || [];
+    const excluded = new Set([].concat(...lists.map(id => (listOf(id) || {domains: []}).domains)));
+    const states = ((body.headquarters_location || {}).exclude || []).map(e => e.state).filter(Boolean);
+    const kinds = FAKE_HUNTER_KINDS.filter(kind => !excluded.has(kind.domain));
+    const found = kinds.map(kind => ({
+      domain: kind.domain, organization: kind.organization,
+      emails_count: {personal: kind.emails.filter(e => e.type === 'personal').length,
+                     generic: kind.emails.filter(e => e.type !== 'personal').length, total: kind.emails.length || 3}}));
+    return {response: json(found),
+            description: `Hunter /discover (excluding ${states.join(', ') || 'no states'}): ${found.length} companies (free)` +
+              kinds.map(k => `\n      ${k.domain} ${k.organization}: ${k.label}`).join('')};
+  }
+  if (path === '/company-lists' && method === 'GET') {
+    return {response: json({company_lists: state.lists.map(l => ({id: l.id, name: l.name, type: 'static'}))}),
+            description: 'Hunter /company-lists: find the campaign\'s list (free)'};
+  }
+  if (path === '/company-lists' && method === 'POST') {
+    const list = {id: 900 + state.lists.length, name: body.name, domains: []};
+    state.lists.push(list);
+    return {response: json({id: list.id, name: list.name, type: 'static'}, 201),
+            description: `Hunter: create company list "${body.name}" (free)`};
+  }
+  if (path === '/companies') {
+    if (!state.companies[body.domain]) state.companies[body.domain] = 5000 + Object.keys(state.companies).length;
+    return {response: json({id: state.companies[body.domain], domain: body.domain}, 201),
+            description: listed, group: 'hunter list'};
+  }
+  const add = path.match(/^\/company-lists\/(\d+)\/companies$/);
+  if (add) {
+    const list = listOf(add[1]);
+    const domain = Object.keys(state.companies).filter(d => state.companies[d] === body.company_id)[0];
+    if (list && domain && list.domains.indexOf(domain) === -1) list.domains.push(domain);
+    return {response: json({id: body.company_id, domain, already_in_list: false}, 201),
+            description: listed, group: 'hunter list'};
+  }
+  if (path === '/domain-search') {
+    const kind = FAKE_HUNTER_KINDS.filter(k => k.domain === params.domain)[0];
+    const emails = kind ? kind.emails : [];
+    const cost = emails.length ? 1 : 0;
+    state.credits -= cost;
+    return {response: json({domain: params.domain, organization: kind ? kind.organization : '', emails}, 200,
+                           {'x-credits-used': String(cost)}),
+            description: `Hunter /domain-search ${params.domain}: ${emails.length} emails, would cost ${cost} credit(s)` +
+              emails.map(e => `\n      ${e.value} (${e.type}${e.position ? `, ${e.position}` : ''}, ${e.confidence}%)`).join('')};
+  }
+  return {response: {status: 404, headers: {}, body: '{"errors":[{"id":"not_found","code":404}]}'},
+          description: `Hunter ${method} ${path}: not faked, answered 404. Add a fake to src/dryrun/fake_world.js`};
+}
+
 /** Every fake domain has a mail server except fake-nomx-* ones. Real domains (from a copied Sheet) do too. */
 function fakeDns_(domain) {
   const dead = /^fake-nomx-/.test(String(domain));
@@ -190,9 +282,10 @@ function fakeSpreadsheet_(today) {
 
   const template = spreadsheet.getSheetByName('template');
   const header = readHeader(template);
-  const values = template.getRange(2, 1, 1, header.length).getValues()[0]
-    .map(v => String(v).replace(/\[([^\]\n]+)\]/g, (m, what) => `(fake ${what})`));
-  template.getRange(2, 1, 1, header.length).setValues([values]);
+  const height = template.getLastRow() - 1;
+  const values = template.getRange(2, 1, height, header.length).getValues()
+    .map(line => line.map(v => String(v).replace(/\[([^\]\n]+)\]/g, (m, what) => `(fake ${what})`)));
+  template.getRange(2, 1, height, header.length).setValues(values);
   setOutreachEnabled(spreadsheet, true);
 
   const earlier = `${addDays(today, -3)} 07:12`;

@@ -98,21 +98,22 @@ test('leads round-trip by header name, even after columns are moved by hand', ()
   const ss = setup().spreadsheet;
   const sheet = ss.getSheetByName('leads');
   // Swap the first two header cells, as someone rearranging the Sheet might.
-  sheet.getRange(1, 1, 1, 2).setValues([['emailed_at', 'contractor_id']]);
+  sheet.getRange(1, 1, 1, 2).setValues([['contractor_id', 'campaign']]);
   // Leads carry extra fields for the template; only the schema's columns are written.
   gas.appendLeads(ss, [{contractor_id: 'C01', name: 'Shop 1', email: 'x1@shop1.com', city: 'BESSEMER', zip_code: '01234',
                         project_type: 'remodel', emailed_at: '2026-10-21T09:00:00'},
                        {contractor_id: 'C02', name: 'Shop 2', email: 'x2@shop2.com'}]);
 
-  assert.deepEqual(sheet.rows()[0], ['emailed_at', 'contractor_id', 'name', 'thread_id', 'zip_code', 'email_success', 'email']);
+  assert.deepEqual(sheet.rows()[0], ['contractor_id', 'campaign', 'emailed_at', 'name', 'thread_id', 'zip_code', 'email_success',
+                                     'email']);
   // Leading zero kept: written as plain text, not a number.
-  assert.deepEqual(sheet.rows()[1], ['2026-10-21T09:00:00', 'C01', 'Shop 1', '', '01234', '', 'x1@shop1.com']);
+  assert.deepEqual(sheet.rows()[1], ['C01', 'contractors', '2026-10-21T09:00:00', 'Shop 1', '', '01234', '', 'x1@shop1.com']);
   assert.ok(sheet.formats.every(f => f.format === '@'));  // plain text: no date or number guessing
   assert.deepEqual(gas.loadLeads(ss), [
     {emailed_at: '2026-10-21T09:00:00', contractor_id: 'C01', name: 'Shop 1', thread_id: '', zip_code: '01234',
-     email_success: '', email: 'x1@shop1.com'},
+     email_success: '', email: 'x1@shop1.com', campaign: 'contractors'},
     {emailed_at: '', contractor_id: 'C02', name: 'Shop 2', thread_id: '', zip_code: '', email_success: '',
-     email: 'x2@shop2.com'},
+     email: 'x2@shop2.com', campaign: 'contractors'},
   ]);
 });
 

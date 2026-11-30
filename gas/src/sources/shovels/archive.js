@@ -53,13 +53,15 @@ function recordFile_(fetchedOn, record) {
 /**
  * Save each record through saveJson(name, data). Stops at the first failure, since a Drive
  * error usually means every save would fail. Never throws. Returns {saved, error}, with
- * error the failure's message or ''.
+ * error the failure's message or ''. toFile turns a record into {name, data}: recordFile_
+ * for Shovels records (the default), hunterRecordFile_ for Hunter ones.
  */
-function archiveRecords_(saveJson, fetchedOn, records) {
+function archiveRecords_(saveJson, fetchedOn, records, toFile) {
+  toFile = toFile || recordFile_;
   let saved = 0;
   try {
     records.forEach(record => {
-      const file = recordFile_(fetchedOn, record);
+      const file = toFile(fetchedOn, record);
       saveJson(file.name, file.data);
       saved++;
     });
@@ -67,6 +69,6 @@ function archiveRecords_(saveJson, fetchedOn, records) {
     console.warn(`Drive archive: saved ${saved} of ${records.length} records, then: ${e.message}`);
     return {saved, error: e.message};
   }
-  console.log(`Drive archive: saved ${saved} contractor records`);
+  console.log(`Drive archive: saved ${saved} records`);
   return {saved, error: ''};
 }

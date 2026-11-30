@@ -1,6 +1,6 @@
 # Plan
 
-This document is to stay human-written and a source for agents to connect to the linear mcp server to populate it with tasks. Coding agents are more than welcome to suggest tasks to add/modify/remove. When writing the tasks in Linear, provide:
+This document is to stay human-written and a source for agents to connect to the linear mcp server to populate it with tasks. Coding agents can suggest tasks to add/modify/remove and commit the file. When writing the tasks in Linear, provide:
 - Title
 - Description
 - Status (e.g., To Do, In Progress, Done)
@@ -30,8 +30,8 @@ This document is to stay human-written and a source for agents to connect to the
     - a lot of emails are missing in Tennessee and there's never a situation where emails are present but primary_email is missing
 
 ## Next Up
-- implement using an ensemble of shovels api keys and increase unit spend cap to 50
 - research and refactor core project for extensibility beyond electricians and gcs, first trying funeral homes with the help of Hunter API
+- implement using an ensemble of shovels api keys and increase unit spend cap to 50
 - next extension experiment, new bars with webscraping california alcohol board and letter sending API  
 - potential future extensions: restaurants, short term rental management companies, wedding barns, house flippers (LLC filing permit), and beyond the goal of selling light fixtures so it's lead source and goal agnostic automated outreach
 

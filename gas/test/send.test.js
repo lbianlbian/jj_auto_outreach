@@ -16,7 +16,7 @@ function fresh() {
     return `thread-${outbox.length}`;
   };
   let minute = 0;
-  const send = (leads, options = {}) => gas.sendEmails(leads, TEMPLATE, blocklist, mailer, {
+  const send = (leads, options = {}) => gas.sendEmails(leads, {contractors: TEMPLATE}, blocklist, mailer, {
     now: () => `2026-10-27 09:0${minute++}`, maxEmails: 20, ...options,
   });
   return {gas, ss, blocklist, outbox, mailer, send};
@@ -81,7 +81,7 @@ test('an unfilled placeholder or unknown slot sends nothing', () => {
     [{subject: 'Hi', body: 'From [your name]'}, /Fill in \[your name\]/],
     [{subject: 'Hi {State}', body: 'x'}, /Unknown slot \{State\}/],
   ]) {
-    assert.throws(() => gas.sendEmails([lead('C01')], template, blocklist, mailer, opts), error);
+    assert.throws(() => gas.sendEmails([lead('C01')], {contractors: template}, blocklist, mailer, opts), error);
   }
   assert.equal(outbox.length, 0);
 });
@@ -95,8 +95,8 @@ test('sends each pending lead once and reports thread IDs', () => {
   assert.deepEqual(outbox.map(m => [m.to, m.subject]), [['c01@shop.com', 'Fixtures for Texas'],
                                                         ['c03@shop.com', 'Fixtures for your area']]);
   assert.deepEqual(result.sent, [
-    {contractor_id: 'C01', emailed_at: '2026-10-27 09:00', thread_id: 'thread-1'},
-    {contractor_id: 'C03', emailed_at: '2026-10-27 09:01', thread_id: 'thread-2'},
+    {contractor_id: 'C01', emailed_at: '2026-10-27 09:00', thread_id: 'thread-1', campaign: 'contractors'},
+    {contractor_id: 'C03', emailed_at: '2026-10-27 09:01', thread_id: 'thread-2', campaign: 'contractors'},
   ]);
   assert.deepEqual(marked, result.sent);
 });
@@ -129,7 +129,7 @@ test('through the Sheet: sent rows are marked and a second run sends nothing', (
   const {gas, ss, send, outbox} = fresh();
   const sheet = ss.getSheetByName('leads');
   gas.appendLeads(ss, [lead('C01'), lead('C02'), lead('C03')]);
-  sheet.getRange(3, 1, 1, 7).setValues([['', '', '', '', '', '', '']]);  // a blank row someone left in the middle
+  sheet.getRange(3, 1, 1, 8).setValues([['', '', '', '', '', '', '', '']]);  // a blank row someone left in the middle
   const run = () => send(gas.pendingLeads(gas.loadLeads(ss), []), {
     onSent: s => gas.markEmailed(ss, s.contractor_id, s.emailed_at, s.thread_id),
   });
@@ -139,9 +139,9 @@ test('through the Sheet: sent rows are marked and a second run sends nothing', (
 
   assert.equal(outbox.length, 2);
   assert.deepEqual(sheet.rows().slice(1), [
-    ['C01', '2026-10-27 09:00', 'Shop C01', 'thread-1', '', '', 'c01@shop.com'],
-    ['', '', '', '', '', '', ''],
-    ['C03', '2026-10-27 09:01', 'Shop C03', 'thread-2', '', '', 'c03@shop.com'],
+    ['contractors', 'C01', '2026-10-27 09:00', 'Shop C01', 'thread-1', '', '', 'c01@shop.com'],
+    ['', '', '', '', '', '', '', ''],
+    ['contractors', 'C03', '2026-10-27 09:01', 'Shop C03', 'thread-2', '', '', 'c03@shop.com'],
   ]);
 });
 

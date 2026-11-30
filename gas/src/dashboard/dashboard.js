@@ -40,8 +40,11 @@ function dashboardData(spreadsheet, today) {
   }
 
   const windowStart = addDays(today, 1 - CREDIT_WINDOW_DAYS);
-  const withBalance = runs.filter(run => run.credits_remaining !== '');
-  const lastBalance = withBalance[withBalance.length - 1];
+  // Each source has its own credits; a blank source is a Shovels row from before Hunter.
+  const sourceRuns = source => runs.filter(run => (run.source || 'shovels') === source);
+  const latestBalance = source => sourceRuns(source).filter(run => run.credits_remaining !== '').pop();
+  const lastBalance = latestBalance('shovels');
+  const lastHunter = latestBalance('hunter');
   const bounced = emailed.filter(lead => lead.email_success === 'no').length;
 
   return {
@@ -63,8 +66,12 @@ function dashboardData(spreadsheet, today) {
     credits: {
       remaining: lastBalance ? lastBalance.credits_remaining : null,
       asOf: lastBalance ? lastBalance.ran_at : null,
-      usedLast30: runs.filter(run => day(run.ran_at) >= windowStart)
+      usedLast30: sourceRuns('shovels').filter(run => day(run.ran_at) >= windowStart)
         .reduce((sum, run) => sum + (Number(run.credits_used) || 0), 0),
+    },
+    hunterCredits: {
+      remaining: lastHunter ? lastHunter.credits_remaining : null,
+      asOf: lastHunter ? lastHunter.ran_at : null,
     },
     lastRun: runs[runs.length - 1] || null,
     recentRuns: runs.slice(-DASHBOARD_ROWS).reverse(),
@@ -92,7 +99,8 @@ function renderDashboard(data) {
       `<span class="bar-count">${d.count}</span></div>`;
   }).join('');
 
-  const runRows = data.recentRuns.map(run => `<tr><td>${e(run.ran_at)}</td><td>${e(run.ingested)}</td>` +
+  const runRows = data.recentRuns.map(run => `<tr><td>${e(run.ran_at)}</td><td>${e(run.source || 'shovels')}</td>` +
+    `<td>${e(run.ingested)}</td>` +
     `<td class="num">${e(run.credits_used)}</td><td class="num">${e(run.credits_remaining)}</td>` +
     `<td class="num">${e(run.leads)}</td><td class="num">${e(run.emails_sent)}</td><td>${e(run.note)}</td></tr>`).join('');
 
@@ -126,7 +134,9 @@ function renderDashboard(data) {
   ${tile('Emails sent', l.emailed, `${data.sentInWindow} in the last ${DASHBOARD_DAYS} days`)}
   ${tile('Bounced', l.bounced, bounceRate)}
   ${tile('Shovels credits left', credits, data.credits.asOf ? `as of ${data.credits.asOf}` : '')}
-  ${tile(`Credits used, ${CREDIT_WINDOW_DAYS} days`, data.credits.usedLast30, 'from run_log')}
+  ${tile(`Shovels credits used, ${CREDIT_WINDOW_DAYS} days`, data.credits.usedLast30, 'from run_log')}
+  ${tile('Hunter credits left', data.hunterCredits.remaining === null ? 'unknown' : data.hunterCredits.remaining,
+         data.hunterCredits.asOf ? `as of ${data.hunterCredits.asOf}` : '')}
 </section>
 <section>
   <h2>Emails sent per day</h2>
@@ -139,7 +149,7 @@ function renderDashboard(data) {
 </section>
 <section>
   <h2>Recent runs</h2>
-  ${runRows ? `<div class="scroll"><table><thead><tr><th>Ran at</th><th>Ingested</th><th class="num">Credits</th>` +
+  ${runRows ? `<div class="scroll"><table><thead><tr><th>Ran at</th><th>Source</th><th>Ingested</th><th class="num">Credits</th>` +
     `<th class="num">Left</th><th class="num">Leads</th><th class="num">Sent</th><th>Note</th></tr></thead>` +
     `<tbody>${runRows}</tbody></table></div>` : '<p class="muted">No runs logged yet.</p>'}
 </section>

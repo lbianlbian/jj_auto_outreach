@@ -2,7 +2,7 @@
  * Dry runs: run the real pipeline code against fakes and describe every action it would
  * take. The fakes sit at the services boundary (liveServices_ in main.js), not inside any
  * stage, so the dry run doesn't know what the stages do. Each one is described by its
- * effects: HTTP calls (with their Shovels credit cost), emails, mailbox searches, Drive files and Sheet
+ * effects: HTTP calls (with their Shovels and Hunter credit cost), emails, mailbox searches, Drive files and Sheet
  * writes, then the net change to every tab. A stage that changes, or a new one, shows up
  * with no change here, as long as it reaches the outside world only through `services`.
  *
@@ -59,17 +59,18 @@ function runDry_(entry, source, options) {
   }
   const before = snapshotSheet_(spreadsheet);
   spreadsheet.onWrite = event => {
-    const line = describeWrite_(event, readHeader(spreadsheet.getSheetByName(event.tab)),
-                                row => spreadsheet.getSheetByName(event.tab).get(row, 1));
+    const header = readHeader(spreadsheet.getSheetByName(event.tab));
+    const line = describeWrite_(event, header,
+                                row => spreadsheet.getSheetByName(event.tab).get(row, header.indexOf(rowKeyColumn_(header)) + 1));
     if (line) say(line);
   };
 
   const services = {
     spreadsheet: spreadsheet,
-    fetch: (url, headers) => {
+    fetch: (url, headers, request) => {
       let answer;
       try {
-        answer = world.request(url, headers);
+        answer = world.request(url, headers, request);
       } catch (e) {
         // Code under test may swallow fetch errors (hasMailServer does), so record it here too.
         report.notes.push(`Unfaked outside call: ${e.message}`);
@@ -96,12 +97,13 @@ function runDry_(entry, source, options) {
     },
     saveJson: (name, data) => {
       report.files.push({name, data});
-      say('Drive: save a contractor record to the records folder (not saved)', 'drive');
+      say('Drive: save a bought record to the records folder (not saved)', 'drive');
     },
     shovelsApiKey: 'dry-run-fake-key',
+    hunterApiKey: 'dry-run-fake-key',
   };
 
-  print('[dry run] start: fakes for Shovels, DNS, Gmail and Drive; Sheet writes go to an in-memory copy');
+  print('[dry run] start: fakes for Shovels, Hunter, DNS, Gmail and Drive; Sheet writes go to an in-memory copy');
   try {
     report.result = entry(services);
   } catch (e) {
@@ -127,7 +129,12 @@ function dryRunOnFakeSheet_(entryName, options) {
   }, options));
 }
 
-/** One line for a Sheet write, or null if it changed nothing. rowKey(row) is the row's first cell. */
+/** The column that names a row in dry-run output: contractor_id on leads, else the first column. */
+function rowKeyColumn_(header) {
+  return header.indexOf('contractor_id') !== -1 ? 'contractor_id' : header[0];
+}
+
+/** One line for a Sheet write, or null if it changed nothing. rowKey(row) is the row's key cell (rowKeyColumn_). */
 function describeWrite_(event, header, rowKey) {
   const changed = [];
   event.after.forEach((line, i) => {
@@ -167,7 +174,7 @@ function snapshotSheet_(spreadsheet) {
 
 /**
  * The net change per tab, as text lines: "+" rows added, "-" rows removed, "~" rows whose
- * first cell (contractor_id on leads) matches one removed row and one added row.
+ * key cell (rowKeyColumn_: contractor_id on leads) matches one removed row and one added row.
  */
 function diffSheets_(before, after) {
   const lines = [];
@@ -188,7 +195,7 @@ function diffSheets_(before, after) {
       if (counts[keyOf(o)]) { counts[keyOf(o)]--; removed.push(o); }
     });
 
-    const id = header[0];
+    const id = rowKeyColumn_(header);
     const only = (list, value) => list.filter(o => o[id] === value).length === 1;
     const changed = added.filter(o => o[id] && only(added, o[id]) && only(removed, o[id]));
     const out = [];
@@ -209,7 +216,7 @@ function diffSheets_(before, after) {
 function formatDryRun_(report) {
   const sections = [[
     '===== DRY RUN SUMMARY =====',
-    'Nothing was sent, nothing was written to the real Sheet, and no Shovels credits were spent.',
+    'Nothing was sent, nothing was written to the real Sheet, and no Shovels or Hunter credits were spent.',
     ...report.notes.map(n => `Note: ${n}`),
     report.error ? `The run would fail: ${report.error}` : `Result: ${JSON.stringify(report.result)}`,
   ].join('\n')];

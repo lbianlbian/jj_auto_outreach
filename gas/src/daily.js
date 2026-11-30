@@ -10,6 +10,11 @@
 const RUN_CREDIT_CAP = 20;
 const MIN_CREDITS_TO_RUN = 20;
 
+// Hunter Domain Searches (= credits) one run may make, across every Hunter campaign.
+// Set by the user on 2026-11-30 (4 a weekday, to use up the free plan's credits while testing).
+// A run with fewer credits left searches only what's left.
+const HUNTER_SEARCHES_PER_RUN = 4;
+
 // dailyRun() fires between this hour and the next, script time zone, Monday to Friday.
 const DAILY_RUN_HOUR = 7;
 const DAILY_RUN_DAYS = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'];
@@ -17,48 +22,58 @@ const DAILY_RUN_HANDLER = 'dailyRun';
 
 /**
  * One daily run with the given services (see liveServices_ in main.js; dryRun() passes
- * fakes). Returns the run_log row.
+ * fakes). Returns the run_log rows it wrote: Shovels first, then Hunter.
  */
 function dailyRunWith_(services) {
   if (!services.shovelsApiKey) throw new Error('Set the SHOVELS_API_KEY script property first.');
   const client = new ShovelsClient(services.shovelsApiKey, services.fetch, services.sleep);
   const today = services.today();
+  const hunter = services.hunterApiKey ? new HunterClient(services.hunterApiKey, services.fetch, services.sleep) : null;
   return runDaily_(services.spreadsheet, client, {
     today: today,
     now: services.now,
     checkBounces: () => checkBounces_(services),
     send: leads => sendPending_(services, leads),
     archive: records => archiveRecords_(services.saveJson, today, records),
+    hunter: hunter && ((log, archive) => ingestHunter_(services.spreadsheet, hunter, log, archive)),
+    hunterArchive: records => archiveRecords_(services.saveJson, today, records, hunterRecordFile_),
   });
 }
 
 /**
- * One run. steps: {today, now(), checkBounces(), send(freshLeads) -> emails sent, and optionally
- * archive(records) -> {saved, error}, which gets every contractor ingestion paid for}.
- * Writes one run_log row whatever happens, including when the kill switch stops it, and
- * returns that row. Errors are logged in the row's note and then rethrown.
+ * One run. steps: {today, now(), checkBounces(), send(freshLeads) -> [{contractor_id, campaign}]
+ * sent, optionally archive(records) -> {saved, error}, which gets every contractor ingestion
+ * paid for, and optionally hunter(log, archive) -> fresh Hunter leads, which fills in log (its
+ * run_log row) and passes what it paid for to archive, which wraps hunterArchive(records)}.
+ * Writes one run_log row per source whatever happens, including when the kill switch stops
+ * it, and returns them. A Hunter failure is noted and doesn't stop the Shovels leads from
+ * being sent; any error is logged in its row's note and then rethrown.
  */
 function runDaily_(spreadsheet, client, steps) {
-  const log = {ran_at: steps.now(), ingested: 'no', credits_used: 0, credits_remaining: '',
-               leads: 0, emails_sent: 0, note: ''};
-  const leadsBefore = loadLeads(spreadsheet).length;
-  const addNote = note => { log.note = [log.note, note].filter(Boolean).join('; '); };
+  const row = source => ({ran_at: steps.now(), source, ingested: 'no', credits_used: 0, credits_remaining: '',
+                          leads: 0, emails_sent: 0, note: ''});
+  const log = row('shovels');
+  const hunterLog = steps.hunter ? row('hunter') : null;
+  const logs = [log, hunterLog].filter(Boolean);
+  const leadsBefore = leadsBySource_(spreadsheet);
+  const addNote = (target, note) => { target.note = [target.note, note].filter(Boolean).join('; '); };
   // The archive is for visibility only, so its failures are noted and never stop the run.
-  const archive = records => {
-    if (!steps.archive || !records.length) return;
+  const archiveWith = (target, save) => records => {
+    if (!save || !records.length) return;
     try {
-      const result = steps.archive(records);
+      const result = save(records);
       if (result && result.error) {
-        addNote(`Drive archive saved ${result.saved} of ${records.length} records: ${result.error}`);
+        addNote(target, `Drive archive saved ${result.saved} of ${records.length} records: ${result.error}`);
       }
     } catch (e) {
-      addNote(`Drive archive failed: ${e.message}`);
+      addNote(target, `Drive archive failed: ${e.message}`);
     }
   };
+  let hunterError = null;
   try {
     if (!outreachEnabled(spreadsheet)) {
-      log.note = 'kill switch is not "yes": nothing done';
-      return log;
+      logs.forEach(target => { target.note = 'kill switch is not "yes": nothing done'; });
+      return logs;
     }
     steps.checkBounces();
     const guard = creditGuard_(client);
@@ -66,21 +81,46 @@ function runDaily_(spreadsheet, client, steps) {
     let leads = [];
     if (guard.ok) {
       log.ingested = 'yes';
-      leads = ingest_(spreadsheet, client, steps.today, US_STATES, archive) || [];
+      leads = ingest_(spreadsheet, client, steps.today, US_STATES, archiveWith(log, steps.archive)) || [];
     } else {
-      addNote(guard.note);
+      addNote(log, guard.note);
     }
-    log.emails_sent = steps.send(leads);
-    return log;
+    if (hunterLog) {
+      try {
+        leads = leads.concat(steps.hunter(hunterLog, archiveWith(hunterLog, steps.hunterArchive)) || []);
+      } catch (e) {
+        addNote(hunterLog, `error: ${e.message}`);
+        hunterError = e;
+      }
+    }
+    const sent = steps.send(leads) || [];
+    logs.forEach(target => {
+      target.emails_sent = sent.filter(s => sourceOf(campaignOf(s)) === target.source).length;
+    });
+    if (hunterError) throw hunterError;
+    return logs;
   } catch (e) {
-    addNote(`error: ${e.message}`);
+    if (e !== hunterError) addNote(log, `error: ${e.message}`);
     throw e;
   } finally {
     log.credits_used = client.creditsUsed;
     if (client.creditsRemaining !== null) log.credits_remaining = client.creditsRemaining;
-    log.leads = loadLeads(spreadsheet).length - leadsBefore;
-    appendRunLog(spreadsheet, log);
+    const leadsAfter = leadsBySource_(spreadsheet);
+    logs.forEach(target => {
+      target.leads = (leadsAfter[target.source] || 0) - (leadsBefore[target.source] || 0);
+      appendRunLog(spreadsheet, target);
+    });
   }
+}
+
+/** {source: number of leads-tab rows} for the run_log's per-source lead counts. */
+function leadsBySource_(spreadsheet) {
+  const counts = {};
+  loadLeads(spreadsheet).forEach(lead => {
+    const source = sourceOf(campaignOf(lead));
+    counts[source] = (counts[source] || 0) + 1;
+  });
+  return counts;
 }
 
 /**
@@ -138,6 +178,55 @@ function ingest_(spreadsheet, client, today, states = US_STATES, archive = null)
     if (archive) archive(records);
     console.log(`wrote ${leads.length} leads; credits used: ${client.creditsUsed}, ` +
                 `remaining: ${client.creditsRemaining}`);
+  }
+  return leads;
+}
+
+/**
+ * The Hunter step: checks the free /account balance, then runs each Hunter campaign within
+ * HUNTER_SEARCHES_PER_RUN, writes the leads and archives what was paid for. Fills in log (the
+ * hunter run_log row) and returns the new leads. Throws on a failure, after saving what was paid for.
+ */
+function ingestHunter_(spreadsheet, client, log, archive) {
+  let usage;
+  try {
+    usage = client.account();
+  } catch (e) {
+    log.note = `Hunter credit check failed, skipped: ${e.message}`;
+    return [];
+  }
+  const update = () => {
+    log.credits_used = client.creditsUsed;
+    log.credits_remaining = usage.remaining - client.creditsUsed;
+  };
+  update();
+  let budget = Math.min(HUNTER_SEARCHES_PER_RUN, Math.floor(usage.remaining));
+  if (budget < 1) {
+    log.note = `no Hunter credits left (resets ${usage.resetDate}): skipped`;
+    return [];
+  }
+  log.ingested = 'yes';
+  let leads = [];
+  let records = [];
+  try {
+    for (const [name, campaign] of campaignsFor('hunter')) {
+      const result = fetchHunterLeads(client, name, campaign, {
+        blocklist: loadBlocklist(spreadsheet),
+        knownLeads: loadLeads(spreadsheet).concat(leads),
+        maxSearches: budget,
+      });
+      budget -= result.searches;
+      leads = leads.concat(result.leads);
+      records = records.concat(result.records);
+    }
+  } catch (e) {
+    leads = leads.concat((e.partial && e.partial.leads) || []);
+    records = records.concat((e.partial && e.partial.records) || []);
+    throw e;
+  } finally {
+    appendLeads(spreadsheet, leads);
+    if (archive) archive(records);
+    update();
   }
   return leads;
 }

@@ -18,6 +18,9 @@ fixtures replies. It doesn't try to cover every contractor.
 - `docs/ingestion.md` is the detailed reference for the Shovels API, credits, data lag
   and lead filters. Read it before touching ingestion. Agents maintain it: keep it in step
   with `gas/src/` and add new findings from live runs.
+- `docs/hunter.md` is the same for the Hunter source (funeral homes): API, credits, Discover
+  filters, email choice. Agents maintain it the same way. `hunter/` at the repo root is the
+  user's scratch (examples, saved responses). Keep API keys out of it: `test.py` has a placeholder.
 - `docs/sheets.md` describes the Sheet's tabs and columns. It's the user's; don't edit it,
   but suggest changes. `gas/src/sheet/schema.js` mirrors it.
 - `docs/plan.md` is the human-written task plan that gets turned into Linear tasks. Don't
@@ -28,11 +31,12 @@ fixtures replies. It doesn't try to cover every contractor.
 | Stage | State | Where |
 |---|---|---|
 | Ingestion | Done (Apps Script). Runs inside `dailyRun()` behind the credit guard. Targeting filters (JJ-34): two searches (electricians and GCs, 10 leads in any mix, GCs first on even days), residential, tag/trade/industry-code excludes. Pushed and run live 2026-11-18: the first run spent 20 credits in PA and found 0 leads (cause not known yet; watching later runs) |  `gas/src/sources/shovels/`, writes the leads tab. See `docs/ingestion.md` |
-| Send email | Done (JJ-12). Real contractors emailed | `gas/src/outreach/send.js`. Fills the hand-edited `template` tab and sends via `GmailApp`; runs only when the kill switch says "yes" |
+| Hunter (funeral homes) | JJ-41. Built and tested offline 2026-11-30; not yet pushed or run live. Needs `HUNTER_API_KEY` in Script Properties, and the funeral row added to the live template tab by hand | `gas/src/sources/hunter/`, `gas/src/campaigns.js`. Runs in `dailyRun()` after Shovels: free Discover, then up to `HUNTER_SEARCHES_PER_RUN` (4) paid Domain Searches. Leads go in the leads tab with `campaign` = `funeral_homes`, `contractor_id` = domain. See `docs/hunter.md` |
+| Send email | Done (JJ-12). Real contractors emailed. Each lead gets its campaign's template row | `gas/src/outreach/send.js`. Fills the hand-edited `template` tab and sends via `GmailApp`; runs only when the kill switch says "yes" |
 | Bounces | Done (JJ-23). Verified live: `checkBounces()` marked the first real bounce | `gas/src/outreach/bounces.js`. Skips domains with no MX record before sending; `checkBounces()` matches Gmail bounce notices to leads. Both write `email_success` |
 | Tracking | Sent emails: done (JJ-12 writes `emailed_at`, `thread_id`). Kill switch: done (JJ-13). Reply tracking: Backlog (JJ-14), since no one has replied yet; the user watches the inbox by hand | Apps Script + Google Sheet |
 | Dashboard | Done (JJ-15). Verified live: the shared `/exec?key=` link works |  `gas/src/dashboard/dashboard.js`. `doGet()` serves a read-only summary of the Sheet as the Apps Script web app, public behind a `?key=` link |
-| Scheduling | Done (JJ-20). Triggers installed; verified live: a run completed and logged | `gas/src/daily.js`. `dailyRun()` = kill switch → bounce check → credit guard → ingestion → send → `run_log` row. `setupTriggers()` schedules it weekdays 7–8am PT |
+| Scheduling | Done (JJ-20). Triggers installed; verified live: a run completed and logged | `gas/src/daily.js`. `dailyRun()` = kill switch → bounce check → credit guard → Shovels ingestion → Hunter step → send → one `run_log` row per source. `setupTriggers()` schedules it weekdays 7–8am PT |
 | Drive archive | Pushed; `setup()` made the folder 2026-11-19 (JJ-38). Waiting for the first run to fill it. Agents read it through the Drive connector (see Reading the logs) | `gas/src/sources/shovels/archive.js`. `dailyRun()` saves one JSON file per contractor bought (leads and skips, with the outcome) to the Drive folder `setup()` makes. See `docs/ingestion.md` |
 | Dry run | Built, tested offline; not yet pushed or run in GAS | `gas/src/dryrun/`. `dryRun()` in GAS, `npm run dry-run` locally. Fakes sit at the `services` boundary (see Hard rules) |
 
@@ -76,7 +80,7 @@ repo.
   we skip it, so the list saved no credits. The leads tab is the do-not-contact-again
   list, by `contractor_id` and email. Rejected contractors aren't stored and just get
   filtered again, which is free.
-- **Keep the Sheet minimal.** Leads are `contractor_id, emailed_at, name, thread_id, zip_code, email`
+- **Keep the Sheet minimal.** Leads are `contractor_id, emailed_at, name, thread_id, zip_code, email_success, email, campaign`
   only (`zip_code` is for matching orders from people who never replied). Anything else (city, phone, tags) can be fetched again from Shovels by id. Add a column
   only when a stage needs it. Leads are written with a blank `emailed_at` as soon as they're
   paid for, then each row gets `emailed_at` and `thread_id` right after its email goes out.
@@ -113,6 +117,16 @@ repo.
   pass the electrical classification filter today. Not implemented.
 - **Never ship to Alaska or Hawaii.** This is enforced in three places in `gas/src/`,
   each with a test (see `docs/ingestion.md`). Keep all three, and no new stage may undo it.
+  The Hunter source adds a fourth: `discoverBody_` excludes AK and HI from every Hunter
+  campaign's Discover request (`docs/hunter.md`).
+- **Campaigns, not one global target** (2026-11-30, funeral homes via Hunter). `campaigns.js`
+  maps each campaign to its lead source. Lead rows and template rows carry `campaign` (blank =
+  `contractors`), and that picks the template row. run_log rows carry `source` instead, because
+  credits belong to a source. Hunter leads share the leads tab: `contractor_id` = the company's
+  domain, `zip_code` blank. Hunter's own company list, not the search_log tab, records which
+  domains a campaign has looked at. The Sheet's blocklist still applies to every campaign.
+  One kill switch covers both sources. Hunter emails have no cap of their own (they count
+  toward `MAX_EMAILS_PER_RUN`).
 
 ## Commands
 ```
@@ -122,7 +136,7 @@ shovels_executable/shovels.exe <cmd> --dry-run     # exact HTTP request, free
 
 # Apps Script (run from gas/)
 npm test                                           # Node tests for src/; offline, no credits
-npm run dry-run [-- <entry>]                       # the real pipeline on a fake Sheet + fake Shovels/DNS/Gmail; prints
+npm run dry-run [-- <entry>]                       # the real pipeline on a fake Sheet + fake Shovels/Hunter/DNS/Gmail; prints
                                                    # every call, email and Sheet row it would write. Free, offline
 clasp push --force                                 # local files -> GAS project (--force skips the manifest prompt)
 clasp update-deployment AKfycbzttfPqnnnXb2tb15BGEfOeQr5R-T-1cA0y2Hi4Shh3xWs1zCyYabB_i7jF5Lmn6-Pg -d "<what changed>"
@@ -140,14 +154,16 @@ Agents read what runs did through the **claude.ai Google Drive** MCP connector, 
 to the Google account that owns the script, the Sheet and the folder (`README.md`
 "Logging"). Use it to read only: never edit, move, share or trash these files through it.
 - **`run_log` tab** of the spreadsheet "JoJoSpring outreach"
-  (ID `1VZ9zjY5LbWQmXqMeohiMdlRjxXOw1--iH7XbVTqt6Go`): one row per `dailyRun()`, with credits,
-  leads, emails sent and a note (errors, the kill switch, Drive archive failures).
+  (ID `1VZ9zjY5LbWQmXqMeohiMdlRjxXOw1--iH7XbVTqt6Go`): one row per source (`shovels`, `hunter`)
+  per `dailyRun()`, with that source's credits, leads, emails sent and a note (errors, the kill
+  switch, Drive archive failures).
   `read_file_content` on that ID returns every tab at once, so it's large: read it once per task.
 - **"JoJoSpring Shovels records" folder** (ID `1TXBrcLwbEuC-lEvbjAxlUHy5lTHbP9qD`): one JSON
   file per contractor bought, named `<day bought>_<state>_<search>_<permit day>_<contractor id>.json`, with
   the outcome (lead or skip reason) and the raw Shovels record (format in `docs/ingestion.md`).
   Find files with `search_files`, e.g. `parentId = '<folder ID>' and title contains '2026-11-20_PA'`,
-  then read one. Use these to audit a run instead of buying records again.
+  then read one. Use these to audit a run instead of buying records again. Hunter searches
+  go in the same folder as `<day>_hunter_<campaign>_<domain>.json` (format in `docs/hunter.md`).
 - **Not reachable:** the editor's execution logs (`console.log`, e.g. the `skipped: {...}`
   counts). Those need `clasp logs` (JJ-21), or the user copies them from the editor.
 
@@ -166,6 +182,12 @@ to the Google account that owns the script, the Sheet and the folder (`README.md
   `gas/src/daily.js` and are the user's; don't change them, or the cap above the floor,
   without asking. The guard's tests are in `gas/test/daily.test.js`. Any other trigger
   that spends credits needs its own sign-off.
+- **Hunter credits are real too.** Only Domain Search costs anything: 1 credit per search
+  that returns emails (free plan: 50 a month). Unattended spending is approved for
+  `HUNTER_SEARCHES_PER_RUN` (4) searches a `dailyRun()` (user sign-off 2026-11-30), fewer if
+  fewer credits are left. That number is the user's. Any other paid Hunter call needs approval
+  first. Discover, account, companies and company lists are free. The key is `HUNTER_API_KEY`
+  in Script Properties, sent as the `X-API-KEY` header, never in a URL. Never print or commit it.
 - **The API silently ignores unknown parameters**, and those calls still cost credits.
   Check parameter names with `--dry-run` before any approved paid call that sends new
   or changed parameters.
@@ -193,7 +215,7 @@ to the Google account that owns the script, the Sheet and the folder (`README.md
   leads are paged through, make sure the paging test (`no paid contractor goes unused`)
   still passes, because it catches credit waste.
 - **Every outside effect goes through `services`** (`liveServices_()` in `main.js`:
-  spreadsheet, fetch, sleep, clock, sendMail, searchMail, saveJson). That boundary is what the dry
+  spreadsheet, fetch (GET, or POST with a JSON body), sleep, clock, sendMail, searchMail, saveJson). That boundary is what the dry
   run fakes, so it stays accurate however the stages change. A new kind of effect gets a
   key in `liveServices_()` and a fake in `runDry_` (`dryrun/dry_run.js`); a new HTTP host
   or Shovels endpoint gets a fake route in `dryrun/fake_world.js`; a new entry point gets
@@ -203,19 +225,22 @@ to the Google account that owns the script, the Sheet and the folder (`README.md
 
 ## Layout
 ```
-docs/                 proposal.md, technical_spec.md, plan.md, sheets.md, ingestion.md (see Ownership of docs),
+docs/                 proposal.md, technical_spec.md, plan.md, sheets.md, ingestion.md, hunter.md (see Ownership of docs),
                       responders.md (Shovels data on who responded to outreach, and what it says about targeting)
+hunter/               the user's Hunter scratch (test.py, saved responses, industry list); no keys in it
 shovels_executable/   vendored Shovels CLI binary (gitignored) and its README
 gas/                  Apps Script project: clasp root, package.json (npm test)
   src/                pushed by clasp
     main.js           entry points; the only file that touches real Google services
-    daily.js          dailyRun() orchestration, credit guard, trigger schedule
+    daily.js          dailyRun() orchestration, credit guards (Shovels and Hunter), trigger schedule
+    campaigns.js      CAMPAIGNS: each campaign's lead source and its source settings (Hunter's Discover filters)
     appsscript.json
     sheet/            schema, setup, store: all Sheet access
     sources/shovels/  client, filters, leads, archive: the Shovels lead source (ingestion) and its Drive archive
+    sources/hunter/   client, leads, archive: the Hunter lead source (funeral homes)
     outreach/         send, bounces (later: replies, follow-ups)
     dashboard/        dashboard: the doGet() web app
-    dryrun/           dry_run (runDry_, DRY_RUN_ENTRIES), fake_world (fake Shovels/DNS/mailbox/Sheet), memory_sheet
+    dryrun/           dry_run (runDry_, DRY_RUN_ENTRIES), fake_world (fake Shovels/Hunter/DNS/mailbox/Sheet), memory_sheet
   tools/dry-run.js    npm run dry-run (never pushed)
   test/               Node tests (never pushed), flat. gas.js loads src/**/*.js into one shared scope like GAS; fakes.js
 ```
